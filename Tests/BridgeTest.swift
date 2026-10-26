@@ -5,12 +5,33 @@ import WebKit
 
 final class Collector: NSObject, WKScriptMessageHandler {
     var states: [[String: Any]] = []
+    var libraries: [[String: Any]] = []
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        if let body = m.body as? [String: Any], let state = body["state"] as? [String: Any] {
-            states.append(state)
-        }
+        guard let body = m.body as? [String: Any] else { return }
+        if let state = body["state"] as? [String: Any] { states.append(state) }
+        if body["type"] as? String == "library" { libraries.append(body) }
     }
 }
+
+// Stands in for the page's hydration data and the library API, before bridge.js loads.
+let apiStub = """
+window.__sc_hydration = [{ hydratable: 'apiClient', data: { id: 'test-client' } }];
+const realFetch = window.fetch;
+window.fetch = (url, opts) => {
+  if (String(url).includes('api-v2.soundcloud.com/me/library/all')) {
+    window.__libraryRequest = { url: String(url), auth: opts && opts.headers && opts.headers.Authorization };
+    const collection = [
+      { type: 'playlist', playlist: { title: 'Mine', permalink_url: 'https://soundcloud.com/me/sets/mine',
+        artwork_url: null, track_count: 3, is_album: false, user: { username: 'Me' } } },
+      { type: 'playlist-like', playlist: { title: 'Gluee', permalink_url: 'https://soundcloud.com/bladee/sets/gluee',
+        artwork_url: 'https://i1.sndcdn.com/artworks-x-large.jpg', track_count: 9, is_album: true, user: { username: 'BLADEE' } } },
+      { type: 'playlist', playlist: { title: 'Broken', permalink_url: null } },
+    ];
+    return Promise.resolve(new Response(JSON.stringify({ collection }), { headers: { 'Content-Type': 'application/json' } }));
+  }
+  return realFetch(url, opts);
+};
+"""
 
 let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
 let bridgeJS = try String(contentsOf: root.appendingPathComponent("Resources/bridge.js"), encoding: .utf8)
@@ -19,6 +40,8 @@ let fixture = try String(contentsOf: root.appendingPathComponent("Tests/fixture.
 _ = NSApplication.shared
 let collector = Collector()
 let config = WKWebViewConfiguration()
+config.websiteDataStore = .nonPersistent()
+config.userContentController.addUserScript(WKUserScript(source: apiStub, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 config.userContentController.addUserScript(WKUserScript(source: bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 config.userContentController.add(collector, name: "scd")
 let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700), configuration: config)
@@ -139,6 +162,30 @@ _ = js("window.noRouter = false")
 _ = js("__scd.search('daft punk')")
 check("search navigates to /search?q=", js("location.pathname + location.search") as? String == "/search?q=daft%20punk",
       js("location.pathname + location.search") ?? "nil")
+
+_ = js("__scd.loadLibrary()")
+wait(0.5)
+check("library without a session reports logged out",
+      collector.libraries.last?["loggedIn"] as? Bool == false && (collector.libraries.last?["items"] as? [Any])?.isEmpty == true,
+      collector.libraries.last ?? [:])
+_ = js("document.cookie = 'oauth_token=test-token; path=/'; true")
+_ = js("__scd.loadLibrary()")
+wait(0.5)
+let library = collector.libraries.last ?? [:]
+let items = library["items"] as? [[String: Any]] ?? []
+check("library loaded", library["loggedIn"] as? Bool == true && library["error"] == nil, library)
+check("library request uses the client id and OAuth header",
+      (js("window.__libraryRequest && window.__libraryRequest.url.includes('client_id=test-client')") as? Bool) == true
+      && js("window.__libraryRequest.auth") as? String == "OAuth test-token")
+check("incomplete entries dropped", items.count == 2, items.count)
+check("own playlist mapped",
+      items.first?["title"] as? String == "Mine" && items.first?["kind"] as? String == "playlist"
+      && items.first?["liked"] as? Bool == false && items.first?["artwork"] as? String == ""
+      && items.first?["owner"] as? String == "Me", items.first ?? [:])
+check("liked album mapped",
+      items.last?["kind"] as? String == "album" && items.last?["liked"] as? Bool == true
+      && items.last?["artwork"] as? String == "https://i1.sndcdn.com/artworks-x-t500x500.jpg"
+      && (items.last?["trackCount"] as? NSNumber)?.intValue == 9, items.last ?? [:])
 
 check("never clicked the queue panel or the disabled bar button",
       !log().contains { $0.hasPrefix("wrong:") }, log().filter { $0.hasPrefix("wrong:") })

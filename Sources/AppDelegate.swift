@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if let query = url.query { path += "?" + query }
                 windowController.navigate(toPath: path)
             case "debug-dump" where debug: bridge.debugDump()
+            case "debug-library" where debug: bridge.loadLibrary(withShapes: true)
             case "debug-query" where debug:
                 // scd://debug-query?s=<css selector>
                 let selector = URLComponents(url: url, resolvingAgainstBaseURL: false)?

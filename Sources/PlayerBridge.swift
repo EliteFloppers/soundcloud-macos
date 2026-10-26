@@ -44,6 +44,34 @@ struct PlayerState: Equatable {
     }
 }
 
+/// A playlist, album or station from the signed-in user's library.
+struct LibraryPlaylist: Identifiable, Equatable {
+    enum Kind: String {
+        case playlist, album, station
+    }
+
+    let title: String
+    let url: URL
+    let artworkURL: URL?
+    let owner: String
+    let trackCount: Int
+    let kind: Kind
+    let isLiked: Bool
+    var id: URL { url }
+
+    init?(_ dict: [String: Any]) {
+        guard let title = dict["title"] as? String, !title.isEmpty,
+              let link = dict["url"] as? String, let url = URL(string: link) else { return nil }
+        self.title = title
+        self.url = url
+        artworkURL = (dict["artwork"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        owner = dict["owner"] as? String ?? ""
+        trackCount = (dict["trackCount"] as? NSNumber)?.intValue ?? 0
+        kind = Kind(rawValue: dict["kind"] as? String ?? "") ?? .playlist
+        isLiked = dict["liked"] as? Bool ?? false
+    }
+}
+
 /// Injects bridge.js, receives player state from the page and sends commands back.
 @MainActor
 final class PlayerBridge: NSObject, WKScriptMessageHandler {
@@ -52,6 +80,8 @@ final class PlayerBridge: NSObject, WKScriptMessageHandler {
     weak var webView: WKWebView?
     private(set) var state = PlayerState()
     private var observers: [(PlayerState) -> Void] = []
+    private(set) var library: [LibraryPlaylist] = []
+    private var libraryObservers: [([LibraryPlaylist]) -> Void] = []
     private let debug = ProcessInfo.processInfo.environment["SCD_DEBUG"] != nil
 
     func install(into controller: WKUserContentController) {
@@ -69,11 +99,20 @@ final class PlayerBridge: NSObject, WKScriptMessageHandler {
         block(state)
     }
 
+    func observeLibrary(_ block: @escaping ([LibraryPlaylist]) -> Void) {
+        libraryObservers.append(block)
+        block(library)
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         // Popups share the configuration; only the main window drives the player.
         guard message.webView === webView, message.frameInfo.isMainFrame,
-              let body = message.body as? [String: Any], body["type"] as? String == "state",
-              let dict = body["state"] as? [String: Any] else { return }
+              let body = message.body as? [String: Any] else { return }
+        if body["type"] as? String == "library" {
+            receiveLibrary(body)
+            return
+        }
+        guard body["type"] as? String == "state", let dict = body["state"] as? [String: Any] else { return }
         let newState = PlayerState(dict)
         if debug, let data = try? JSONSerialization.data(withJSONObject: dict),
            let json = String(data: data, encoding: .utf8) {
@@ -82,6 +121,25 @@ final class PlayerBridge: NSObject, WKScriptMessageHandler {
         guard newState != state else { return }
         state = newState
         observers.forEach { $0(newState) }
+    }
+
+    private func receiveLibrary(_ body: [String: Any]) {
+        let items = (body["items"] as? [[String: Any]] ?? []).compactMap(LibraryPlaylist.init)
+        if debug {
+            var summary: [String: Any] = ["loggedIn": body["loggedIn"] ?? false, "count": items.count]
+            if let error = body["error"] { summary["error"] = error }
+            if let shapes = body["shapes"] { summary["shapes"] = shapes }
+            summary["sample"] = items.prefix(5).map { "\($0.kind.rawValue) | \($0.title) | \($0.owner) | \($0.trackCount)" }
+            if let data = try? JSONSerialization.data(withJSONObject: summary),
+               let json = String(data: data, encoding: .utf8) {
+                FileHandle.standardError.write(Data("[scd] library \(json)\n".utf8))
+            }
+        }
+        // A failed request keeps the last good list instead of emptying the sidebar.
+        if body["error"] != nil, !library.isEmpty { return }
+        guard items != library else { return }
+        library = items
+        libraryObservers.forEach { $0(items) }
     }
 
     // MARK: Commands
@@ -100,6 +158,7 @@ final class PlayerBridge: NSObject, WKScriptMessageHandler {
     func toggleMute() { call("toggleMute()") }
     func navigate(to path: String) { call("navigate(\(Self.literal(path)))") }
     func search(_ query: String) { call("search(\(Self.literal(query)))") }
+    func loadLibrary(withShapes: Bool = false) { call("loadLibrary(\(withShapes))") }
 
     func debugDump() {
         call("debugDump()") { result in

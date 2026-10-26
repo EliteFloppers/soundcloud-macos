@@ -60,28 +60,36 @@ private struct Section: Identifiable {
 private let mainSections: [(title: String, path: String, symbol: String)] = [
     ("Главная", "/discover", "house.fill"),
     ("Лента", "/feed", "dot.radiowaves.left.and.right"),
-    ("Загрузить трек", "/upload", "arrow.up.circle.fill"),
+    ("Подписки", "/you/following", "person.2.fill"),
+    ("История", "/you/history", "clock.fill"),
 ]
 
-private let librarySections: [Section] = [
-    Section(title: "Любимые треки", path: "/you/likes", symbol: "heart.fill", subtitle: "Плейлист",
-            colors: [Color(red: 1, green: 0.33, blue: 0), Color(red: 0.75, green: 0.1, blue: 0.45)]),
-    Section(title: "Плейлисты", path: "/you/sets", symbol: "music.note.list", subtitle: "Ваши и сохранённые",
-            colors: [Color(red: 1, green: 0.55, blue: 0.1), Color(red: 0.85, green: 0.25, blue: 0)]),
-    Section(title: "Альбомы", path: "/you/albums", symbol: "square.stack.fill", subtitle: "Сохранённые альбомы",
-            colors: [Color(red: 0.95, green: 0.35, blue: 0.2), Color(red: 0.45, green: 0.12, blue: 0.05)]),
-    Section(title: "Подписки", path: "/you/following", symbol: "person.2.fill", subtitle: "Исполнители",
-            colors: [Color(red: 0.98, green: 0.6, blue: 0.25), Color(red: 0.6, green: 0.2, blue: 0.05)]),
-    Section(title: "История", path: "/you/history", symbol: "clock.fill", subtitle: "Недавно прослушанные",
-            colors: [Color(white: 0.35), Color(white: 0.15)]),
-    Section(title: "Уведомления", path: "/notifications", symbol: "bell.fill", subtitle: "Активность",
-            colors: [Color(white: 0.35), Color(white: 0.15)]),
-    Section(title: "Сообщения", path: "/messages", symbol: "bubble.left.and.bubble.right.fill", subtitle: "Переписка",
-            colors: [Color(white: 0.35), Color(white: 0.15)]),
-]
+/// Pinned at the top of the library, like Spotify's "Liked Songs".
+private let likedSection = Section(
+    title: "Любимые треки", path: "/you/likes", symbol: "heart.fill", subtitle: "Плейлист",
+    colors: [Color(red: 1, green: 0.33, blue: 0), Color(red: 0.75, green: 0.1, blue: 0.45)])
+
+/// Spotify's library filter chips.
+private enum LibraryFilter: String, CaseIterable {
+    case playlists = "Плейлисты"
+    case albums = "Альбомы"
+
+    func includes(_ item: LibraryPlaylist) -> Bool {
+        switch self {
+        case .playlists: return item.kind != .album
+        case .albums: return item.kind == .album
+        }
+    }
+}
 
 struct SidebarView: View {
     @ObservedObject var model: AppModel
+    @State private var filter: LibraryFilter?
+
+    private var shownPlaylists: [LibraryPlaylist] {
+        guard let filter else { return model.playlists }
+        return model.playlists.filter(filter.includes)
+    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -122,15 +130,37 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
                 .padding(.bottom, 6)
+                if !model.playlists.isEmpty {
+                    HStack(spacing: 8) {
+                        if filter != nil {
+                            FilterChip(title: nil, selected: false) { filter = nil }
+                        }
+                        ForEach(LibraryFilter.allCases, id: \.self) { option in
+                            if filter == nil || filter == option {
+                                FilterChip(title: option.rawValue, selected: filter == option) {
+                                    filter = filter == option ? nil : option
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+                }
                 ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(librarySections) { section in
-                            LibraryRow(section: section, selected: model.isCurrent(section.path)) {
-                                model.navigate(section.path)
+                    LazyVStack(spacing: 2) {
+                        if filter != .albums {
+                            LibraryRow(section: likedSection, selected: model.isCurrent(likedSection.path)) {
+                                model.navigate(likedSection.path)
+                            }
+                        }
+                        ForEach(shownPlaylists) { playlist in
+                            PlaylistRow(playlist: playlist, selected: model.currentPath == playlist.url.path) {
+                                model.onOpenURL(playlist.url)
                             }
                         }
                     }
                     .padding(.horizontal, 6)
+                    .padding(.bottom, 6)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -200,6 +230,98 @@ private struct LibraryRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+/// Rounded filter pill; `title == nil` draws the "clear filter" ×.
+private struct FilterChip: View {
+    let title: String?
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let title {
+                    Text(title).font(.system(size: 13, weight: .medium))
+                } else {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                }
+            }
+            .foregroundColor(selected ? .black : Palette.text)
+            .padding(.horizontal, title == nil ? 9 : 12)
+            .frame(height: 30)
+            .background(Capsule().fill(selected ? Palette.accent : (hovering ? Palette.hover : Palette.elevated)))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// One of the user's playlists or albums, like a row in Spotify's library.
+private struct PlaylistRow: View {
+    let playlist: LibraryPlaylist
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                artwork
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(playlist.title)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(selected ? Palette.accent : Palette.text)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundColor(Palette.subtext)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 6)
+                .fill(selected ? Palette.hover : (hovering ? Palette.elevated : .clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(playlist.title)
+    }
+
+    private var subtitle: String {
+        let kind: String
+        switch playlist.kind {
+        case .playlist: kind = "Плейлист"
+        case .album: kind = "Альбом"
+        case .station: kind = "Станция"
+        }
+        return playlist.owner.isEmpty ? kind : "\(kind) • \(playlist.owner)"
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        let placeholder = ZStack {
+            Palette.hover
+            Image(systemName: playlist.kind == .album ? "square.stack" : "music.note")
+                .font(.system(size: 18))
+                .foregroundColor(Palette.subtext)
+        }
+        if let url = playlist.artworkURL {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    placeholder
+                }
+            }
+        } else {
+            placeholder
+        }
     }
 }
 

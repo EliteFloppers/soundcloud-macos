@@ -314,6 +314,13 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
         download.delegate = self
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // Give the page a moment to boot before asking it for the library.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated { self?.model.refreshLibrary() }
+        }
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         showLoadError(error)
     }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Colours of the Spotify-style shell, with SoundCloud orange as the accent.
@@ -20,11 +21,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var positionDate = Date()
     @Published var canGoBack = false
     @Published var canGoForward = false
-    @Published var currentPath = "/"
+    @Published var currentPath = "/" {
+        didSet { if currentPath != oldValue { refreshLibrary(minimumInterval: 30) } }
+    }
     /// Bumped to move keyboard focus into the search field.
     @Published private(set) var searchFocusRequest = 0
+    /// The user's playlists, albums and liked sets for the sidebar.
+    @Published private(set) var playlists: [LibraryPlaylist] = []
 
     private let bridge: PlayerBridge
+    private var lastLibraryRefresh = Date.distantPast
+    private var libraryTimer: Timer?
+    private var activationObserver: NSObjectProtocol?
     /// Set by the window controller: opens a path inside the web app.
     var onNavigate: (String) -> Void = { _ in }
     var onBack: () -> Void = {}
@@ -37,6 +45,23 @@ final class AppModel: ObservableObject {
             self?.player = state
             self?.positionDate = Date()
         }
+        bridge.observeLibrary { [weak self] items in self?.playlists = items }
+        // Pick up playlists created or liked elsewhere: on activation and every few minutes.
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshLibrary(minimumInterval: 60) }
+        }
+        libraryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshLibrary() }
+        }
+    }
+
+    /// Asks the page for the library unless it was fetched less than `minimumInterval` seconds ago.
+    func refreshLibrary(minimumInterval: TimeInterval = 0) {
+        guard Date().timeIntervalSince(lastLibraryRefresh) >= minimumInterval else { return }
+        lastLibraryRefresh = Date()
+        bridge.loadLibrary()
     }
 
     /// Playhead extrapolated between the once-a-second updates from the page.

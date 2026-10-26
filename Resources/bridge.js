@@ -52,6 +52,33 @@
     return origPlay.apply(this, args);
   };
 
+  // --- API client id: from the page's hydration data, or the latest one the
+  // site itself used (it rotates), so library requests look like the site's own.
+  let clientId = null;
+  const origOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    const m = /[?&]client_id=([^&]+)/.exec(String(url));
+    if (m && String(url).includes('api-v2.soundcloud.com')) clientId = decodeURIComponent(m[1]);
+    return origOpen.call(this, method, url, ...rest);
+  };
+  const origFetch = window.fetch;
+  window.fetch = function (input, ...rest) {
+    const url = String(input && input.url ? input.url : input);
+    const m = /[?&]client_id=([^&]+)/.exec(url);
+    if (m && url.includes('api-v2.soundcloud.com')) clientId = decodeURIComponent(m[1]);
+    return origFetch.call(this, input, ...rest);
+  };
+  const hydratedClientId = () => {
+    const list = window.__sc_hydration;
+    const item = Array.isArray(list) && list.find((h) => h && h.hydratable === 'apiClient');
+    return item && item.data && item.data.id;
+  };
+  document.addEventListener('DOMContentLoaded', () => { clientId = clientId || hydratedClientId(); });
+  const authToken = () => {
+    const m = /(?:^|;\s*)oauth_token=([^;]+)/.exec(document.cookie);
+    return m ? decodeURIComponent(m[1]) : null;
+  };
+
   // --- Media Session: remember metadata and action handlers the site sets.
   const actions = {};
   let metadata = null;
@@ -196,6 +223,57 @@
   setInterval(tick, 1000);
   document.addEventListener('DOMContentLoaded', schedule);
 
+  // --- Library: the signed-in user's playlists, albums and liked sets, for the
+  // native sidebar. Same request and auth header the site's Library page uses;
+  // only titles, links and artwork are posted to the app.
+  const libraryItem = (entry) => {
+    const set = entry.playlist || entry.system_playlist || entry.album || entry.station;
+    if (!set || !set.permalink_url) return null;
+    const type = String(entry.type || '');
+    const owner = (set.user && set.user.username) || (set.made_for && set.made_for.username) || '';
+    return {
+      title: set.title || set.short_title || '',
+      url: set.permalink_url,
+      artwork: largeArtwork(set.artwork_url || set.calculated_artwork_url || '') || '',
+      owner,
+      trackCount: set.track_count || 0,
+      kind: type.startsWith('album') || set.is_album ? 'album' : type.includes('station') ? 'station' : 'playlist',
+      liked: type.endsWith('-like'),
+    };
+  };
+  const shapesOf = (data) => ({
+    keys: Object.keys(data || {}),
+    items: ((data && data.collection) || []).slice(0, 8).map((entry) => ({
+      type: entry.type,
+      keys: Object.keys(entry),
+      nested: Object.fromEntries(Object.entries(entry)
+        .filter(([, v]) => v && typeof v === 'object')
+        .map(([k, v]) => [k, Object.keys(v).slice(0, 50)])),
+    })),
+  });
+  const fetchLibrary = async (withShapes) => {
+    const token = authToken();
+    const id = clientId || hydratedClientId();
+    if (!token || !id) {
+      post({ type: 'library', loggedIn: !!token, items: [] });
+      return;
+    }
+    try {
+      const url = 'https://api-v2.soundcloud.com/me/library/all?limit=200&offset=0&linked_partitioning=1'
+        + '&client_id=' + encodeURIComponent(id);
+      const res = await origFetch(url, { headers: { Authorization: 'OAuth ' + token, Accept: 'application/json' } });
+      if (!res.ok) {
+        post({ type: 'library', loggedIn: true, error: 'HTTP ' + res.status, items: [] });
+        return;
+      }
+      const data = await res.json();
+      const items = ((data && data.collection) || []).map(libraryItem).filter(Boolean);
+      post({ type: 'library', loggedIn: true, items, shapes: withShapes ? shapesOf(data) : undefined });
+    } catch (e) {
+      post({ type: 'library', loggedIn: true, error: String(e), items: [] });
+    }
+  };
+
   // --- Commands
   const click = (el) => {
     if (!el) return false;
@@ -248,6 +326,11 @@
     },
     search(query) {
       return api.navigate('/search?q=' + encodeURIComponent(query));
+    },
+    // Fire and forget: the result arrives as a { type: 'library' } message.
+    loadLibrary(withShapes) {
+      fetchLibrary(!!withShapes);
+      return true;
     },
     seek(seconds) {
       if (callAction('seekto', { seekTime: seconds })) return true;
