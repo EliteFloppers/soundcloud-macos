@@ -1,0 +1,125 @@
+// Offline test of Resources/bridge.js against Tests/fixture.html in a real WKWebView.
+//   swift Tests/BridgeTest.swift .
+import AppKit
+import WebKit
+
+final class Collector: NSObject, WKScriptMessageHandler {
+    var states: [[String: Any]] = []
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        if let body = m.body as? [String: Any], let state = body["state"] as? [String: Any] {
+            states.append(state)
+        }
+    }
+}
+
+let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
+let bridgeJS = try String(contentsOf: root.appendingPathComponent("Resources/bridge.js"), encoding: .utf8)
+let fixture = try String(contentsOf: root.appendingPathComponent("Tests/fixture.html"), encoding: .utf8)
+
+_ = NSApplication.shared
+let collector = Collector()
+let config = WKWebViewConfiguration()
+config.userContentController.addUserScript(WKUserScript(source: bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+config.userContentController.add(collector, name: "scd")
+let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700), configuration: config)
+let window = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: 1000, height: 700),
+                      styleMask: [.borderless], backing: .buffered, defer: false)
+window.contentView = webView
+window.orderFront(nil)
+webView.loadHTMLString(fixture, baseURL: URL(string: "https://soundcloud.com/discover"))
+
+func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+func js(_ code: String) -> Any? {
+    var result: Any?
+    var done = false
+    webView.evaluateJavaScript(code) { value, error in
+        result = value ?? error.map { "ERROR: \($0.localizedDescription)" }
+        done = true
+    }
+    while !done { wait(0.02) }
+    return result
+}
+
+func state() -> [String: Any] { js("__scd.state()") as? [String: Any] ?? [:] }
+func log() -> [String] { js("window.log") as? [String] ?? [] }
+
+var failures = 0
+func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> Any = "") {
+    print(ok ? "✓" : "✗", name, ok ? "" : "→ \(detail())")
+    if !ok { failures += 1 }
+}
+
+wait(1.5)
+check("bridge installed", js("typeof window.__scd") as? String == "object")
+check("initial state posted", collector.states.first?["hasTrack"] as? Bool == false, collector.states)
+check("media session available", js("!!navigator.mediaSession") as? Bool == true)
+
+// Play with nothing loaded starts the first track on the page.
+_ = js("__scd.toggle()")
+wait(0.3)
+var s = state()
+check("toggle with empty player clicks first play button", log().contains("started"), log())
+check("hasTrack", s["hasTrack"] as? Bool == true, s)
+check("playing", s["playing"] as? Bool == true, s)
+check("title", s["title"] as? String == "Track Title", s)
+check("artist", s["artist"] as? String == "Artist Name", s)
+check("artwork upscaled", s["artwork"] as? String == "https://i1.sndcdn.com/artworks-abc123-def456-t500x500.jpg", s)
+check("position", (s["position"] as? NSNumber)?.doubleValue == 65, s)
+check("duration", (s["duration"] as? NSNumber)?.doubleValue == 215, s)
+check("track url", s["url"] as? String == "https://soundcloud.com/artist-name/track-title", s)
+check("state pushed by MutationObserver (before 1s poll)",
+      collector.states.contains { $0["hasTrack"] as? Bool == true && $0["title"] as? String == "Track Title" },
+      collector.states.count)
+
+_ = js("__scd.pause()"); wait(0.1)
+check("pause", state()["playing"] as? Bool == false)
+_ = js("__scd.pause()"); wait(0.1)
+check("pause is idempotent", state()["playing"] as? Bool == false)
+_ = js("__scd.play()"); wait(0.1)
+check("play", state()["playing"] as? Bool == true)
+
+_ = js("__scd.next()"); _ = js("__scd.previous()")
+check("next / previous click the buttons", log().suffix(2) == ["next", "prev"], log())
+
+_ = js("__scd.like()"); _ = js("__scd.shuffle()"); _ = js("__scd.repeat()")
+s = state()
+check("like", s["liked"] as? Bool == true, s)
+check("shuffle", s["shuffle"] as? Bool == true, s)
+check("repeat all", s["repeat"] as? String == "all", s)
+_ = js("__scd.repeat()")
+check("repeat one", state()["repeat"] as? String == "one")
+
+_ = js("__scd.seek(107.5)"); wait(0.1)
+let seekPos = (state()["position"] as? NSNumber)?.doubleValue ?? -1
+check("seek clicks the timeline", abs(seekPos - 107.5) <= 1, (seekPos, log()))
+
+_ = js("document.getElementById('timeline').setAttribute('aria-valuemax', '215000'); document.getElementById('timeline').setAttribute('aria-valuenow', '65000')")
+s = state()
+check("millisecond aria values normalised",
+      (s["duration"] as? NSNumber)?.doubleValue == 215 && (s["position"] as? NSNumber)?.doubleValue == 65, s)
+
+check("navigate via the site's router", js("__scd.navigate('/you/likes')") as? Bool == true)
+check("router saw the route", log().last == "route:/you/likes", log())
+check("location updated", js("location.pathname") as? String == "/you/likes")
+
+_ = js("window.noRouter = true")
+check("navigate falls back to pushState", js("__scd.navigate('/feed')") as? Bool == false)
+wait(0.2)
+check("no full reload on fallback", js("location.pathname") as? String == "/feed" && js("Array.isArray(window.log)") as? Bool == true)
+
+check("focusSearch", js("__scd.focusSearch()") as? Bool == true)
+check("search focused", js("document.activeElement.id") as? String == "search")
+
+_ = js("const a = new Audio(); a.play().catch(() => {}); true")
+_ = js("navigator.mediaSession.setActionHandler('nexttrack', () => {}); navigator.mediaSession.metadata = new MediaMetadata({ title: 'MS' }); true")
+let dump = (js("__scd.debugDump()") as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+check("audio element captured", dump["media"] is [String: Any], dump["media"] ?? "nil")
+check("media session handler captured", (dump["actions"] as? [String])?.contains("nexttrack") == true, dump["actions"] ?? "nil")
+check("media session metadata still readable", js("navigator.mediaSession.metadata.title") as? String == "MS")
+
+check("never clicked the queue panel or the disabled bar button",
+      !log().contains { $0.hasPrefix("wrong:") }, log().filter { $0.hasPrefix("wrong:") })
+
+print(failures == 0 ? "\nAll checks passed" : "\n\(failures) check(s) failed")
+exit(failures == 0 ? 0 : 1)

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<key>CFBundleName</key>
+	<string>SoundCloud</string>
+	<key>CFBundleDisplayName</key>
+	<string>SoundCloud</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.soundcloud.desktop</string>
+	<key>CFBundleExecutable</key>
+	<string>SoundCloud</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Неофициальный клиент. SoundCloud — товарный знак SoundCloud Global Limited &amp; Co. KG.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>SoundCloud Desktop commands</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>scd</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
