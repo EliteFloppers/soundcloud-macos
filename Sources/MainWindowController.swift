@@ -1,10 +1,10 @@
 import AppKit
+import SwiftUI
 @preconcurrency import WebKit
 
 private extension NSToolbarItem.Identifier {
-    static let back = NSToolbarItem.Identifier("back")
-    static let forward = NSToolbarItem.Identifier("forward")
-    static let reload = NSToolbarItem.Identifier("reload")
+    static let navigation = NSToolbarItem.Identifier("navigation")
+    static let homeSearch = NSToolbarItem.Identifier("homeSearch")
 }
 
 private enum Defaults {
@@ -12,19 +12,21 @@ private enum Defaults {
     static let pageZoom = "pageZoom"
 }
 
-/// The main window: soundcloud.com in a WKWebView with a persistent session.
+/// The main window: a Spotify-style native shell (sidebar, top bar, player bar)
+/// around soundcloud.com in a WKWebView with a persistent session.
 @MainActor
 final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolbarDelegate,
     WKNavigationDelegate, WKDownloadDelegate {
     let webView: WKWebView
+    let model: AppModel
     private let bridge: PlayerBridge
     private var observations: [NSKeyValueObservation] = []
-    private var toolbarItems: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
     private var popups: [PopupWindowController] = []
     private var downloads: [ObjectIdentifier: URL] = [:]
 
     init(bridge: PlayerBridge) {
         self.bridge = bridge
+        model = AppModel(bridge: bridge)
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -35,24 +37,31 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
             config.preferences.isElementFullscreenEnabled = true
         }
         bridge.install(into: config.userContentController)
+        SiteTheme.install(into: config.userContentController)
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
+        webView.underPageBackgroundColor = NSColor(white: 0.071, alpha: 1)
         if #available(macOS 13.3, *) {
             webView.isInspectable = true
         }
         let zoom = UserDefaults.standard.double(forKey: Defaults.pageZoom)
         if zoom > 0 { webView.pageZoom = zoom }
 
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "SoundCloud"
-        window.minSize = NSSize(width: 900, height: 600)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = .black
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.minSize = NSSize(width: 1000, height: 640)
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
-        window.contentView = webView
+        window.contentView = NSHostingView(rootView: RootView(model: model, webView: webView))
         if !window.setFrameUsingName("MainWindow") { window.center() }
         window.setFrameAutosaveName("MainWindow")
 
@@ -62,6 +71,10 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
         bridge.webView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        model.onNavigate = { [weak self] path in self?.navigate(toPath: path) }
+        model.onBack = { [weak self] in self?.goBack() }
+        model.onForward = { [weak self] in self?.goForward() }
+        model.onOpenURL = { [weak self] url in self?.open(url) }
         setupToolbar(for: window)
         observeWebView()
     }
@@ -128,10 +141,6 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
     func goBack() { webView.goBack() }
     func goForward() { webView.goForward() }
 
-    func reloadOrStop() {
-        if webView.isLoading { webView.stopLoading() } else { webView.reload() }
-    }
-
     func reload() {
         if let url = webView.url, Links.isWeb(url) {
             webView.reload()
@@ -191,17 +200,21 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
 
     // MARK: Toolbar
 
+    /// A transparent unified toolbar over the black window background: back / forward
+    /// next to the traffic lights, home + search in the middle — Spotify's top bar.
     private func setupToolbar(for window: NSWindow) {
         let toolbar = NSToolbar(identifier: "MainToolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
+        toolbar.centeredItemIdentifier = .homeSearch
         window.toolbar = toolbar
-        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.back, .forward, .reload]
+        [.navigation, .flexibleSpace, .homeSearch, .flexibleSpace]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -211,44 +224,27 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: id)
-        item.isBordered = true
-        item.target = self
-        item.autovalidates = false
         switch id {
-        case .back:
-            configure(item, label: "Назад", symbol: "chevron.left", action: #selector(toolbarBack))
-        case .forward:
-            configure(item, label: "Вперёд", symbol: "chevron.right", action: #selector(toolbarForward))
-        case .reload:
-            configure(item, label: "Обновить", symbol: "arrow.clockwise", action: #selector(toolbarReload))
+        case .navigation:
+            item.label = "Навигация"
+            item.view = hosting(NavigationButtons(model: model), size: NSSize(width: 84, height: 32))
+        case .homeSearch:
+            item.label = "Поиск"
+            item.view = hosting(HomeSearchBar(model: model), size: NSSize(width: 428, height: 40))
         default:
             return nil
         }
-        toolbarItems[id] = item
-        updateToolbar()
         return item
     }
 
-    private func configure(_ item: NSToolbarItem, label: String, symbol: String, action: Selector) {
-        item.label = label
-        item.toolTip = label
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.action = action
-    }
-
-    @objc private func toolbarBack() { goBack() }
-    @objc private func toolbarForward() { goForward() }
-    @objc private func toolbarReload() { reloadOrStop() }
-
-    private func updateToolbar() {
-        toolbarItems[.back]?.isEnabled = webView.canGoBack
-        toolbarItems[.forward]?.isEnabled = webView.canGoForward
-        if let reload = toolbarItems[.reload] {
-            let loading = webView.isLoading
-            reload.image = NSImage(systemSymbolName: loading ? "xmark" : "arrow.clockwise",
-                                   accessibilityDescription: loading ? "Остановить" : "Обновить")
-            reload.toolTip = loading ? "Остановить" : "Обновить"
-        }
+    private func hosting<Content: View>(_ view: Content, size: NSSize) -> NSView {
+        let host = NSHostingView(rootView: view)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            host.widthAnchor.constraint(equalToConstant: size.width),
+            host.heightAnchor.constraint(equalToConstant: size.height),
+        ])
+        return host
     }
 
     private func observeWebView() {
@@ -259,14 +255,18 @@ final class MainWindowController: WebWindowController, NSWindowDelegate, NSToolb
                     self?.window?.title = title.isEmpty ? "SoundCloud" : title
                 }
             },
-            webView.observe(\.canGoBack) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.updateToolbar() }
+            webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated {
+                    if let url = webView.url, Links.isMainSite(url) {
+                        self?.model.currentPath = url.path.isEmpty ? "/" : url.path
+                    }
+                }
             },
-            webView.observe(\.canGoForward) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.updateToolbar() }
+            webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.canGoBack = webView.canGoBack }
             },
-            webView.observe(\.isLoading) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.updateToolbar() }
+            webView.observe(\.canGoForward, options: [.initial, .new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated { self?.model.canGoForward = webView.canGoForward }
             },
         ]
     }

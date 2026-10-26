@@ -69,6 +69,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             case "next": bridge.next()
             case "previous", "prev": bridge.previous()
             case "like": bridge.toggleLike()
+            case "queue": bridge.toggleQueue()
+            case "mute": bridge.toggleMute()
+            case "volume":
+                // scd://volume/40 — percent
+                if let percent = Double(url.lastPathComponent) {
+                    bridge.setVolume(min(100, max(0, percent)) / 100)
+                }
+            case "search":
+                showMainWindow(nil)
+                if let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "q" })?.value {
+                    windowController.model.search(query)
+                }
             case "show": showMainWindow(nil)
             case "open":
                 showMainWindow(nil)
@@ -76,6 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if let query = url.query { path += "?" + query }
                 windowController.navigate(toPath: path)
             case "debug-dump" where debug: bridge.debugDump()
+            case "debug-query" where debug:
+                // scd://debug-query?s=<css selector>
+                let selector = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "s" }?.value ?? "body"
+                bridge.debugQuery(selector)
             default: break
             }
             return
@@ -140,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func focusSearch(_ sender: Any?) {
         showMainWindow(nil)
-        bridge.focusSearch()
+        windowController.model.focusSearch()
     }
 
     @objc func openLink(_ sender: Any?) {

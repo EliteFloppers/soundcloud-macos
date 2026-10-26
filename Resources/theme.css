@@ -1,0 +1,77 @@
+/* Spotify-style orange skin on top of SoundCloud's own dark theme
+   (body.theme-dark and its CSS variables). Injected by SiteTheme.swift. */
+
+html body.theme-dark,
+html body .theme-dark {
+  --special-color: #ff5500;
+  --special-rgb: 255, 85, 0;
+  --font-special-color: #ff5500;
+  --link-color: #ff7a33;
+  --link-rgb: 255, 122, 51;
+  --font-link-color: #ff7a33;
+  --secondary-color: #b3b3b3;
+  --secondary-rgb: 179, 179, 179;
+  --font-secondary-color: #b3b3b3;
+  --highlight-color: #2a2a2a;
+  --highlight-rgb: 42, 42, 42;
+  --background-highlight-color: #2a2a2a;
+  --surface-color: #121212;
+  --background-surface-color: #121212;
+  --button-special-background-color: #ff5500;
+  --checkbox-checked-background-color: #ff5500;
+  --checkbox-checked-border-color: #ff5500;
+  --button-focused-box-shadow: 0 0 0 2px #ff5500 inset;
+}
+
+html, html body {
+  background-color: #121212 !important;
+}
+
+/* The native player bar replaces SoundCloud's. It stays laid out (the app
+   reads it and clicks its buttons) but is invisible — except the "Next up"
+   queue panel, which the app's queue button opens. SoundCloud marks the
+   inner layers visibility:visible itself, so each layer is hidden. */
+.playControls,
+.playControls .playControls__inner,
+.playControls .playControls__wrapper,
+.playControls .playControls__bg,
+.playControls .playControls__elements,
+.playControls .playControls__elements * {
+  visibility: hidden !important;
+}
+.playControls .playControls__queue {
+  visibility: visible !important;
+}
+
+/* Logo, Home/Feed/Library tabs and search live in the native sidebar and top
+   bar. The account menu, upload, notifications and messages stay. */
+.header__logo,
+.header__navMenu,
+.header__search,
+.header__upsellWrapper,
+.header__fanUpsell,
+.header__creatorUpsell {
+  display: none !important;
+}
+
+/* Spotify-like scrollbars. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.3);
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.5);
+}
+
+::selection {
+  background: rgba(255, 85, 0, 0.45);
+}

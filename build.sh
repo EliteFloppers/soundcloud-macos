@@ -27,7 +27,7 @@ if [ ! -f build/AppIcon.icns ] || [ Tools/MakeIcon.swift -nt build/AppIcon.icns 
 fi
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/bridge.js build/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/bridge.js Resources/theme.css build/AppIcon.icns "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 echo "✓ Built $APP"
 

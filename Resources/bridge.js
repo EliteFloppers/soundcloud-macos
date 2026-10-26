@@ -11,16 +11,40 @@
     try { window.webkit.messageHandlers.scd.postMessage(msg); } catch (_) {}
   };
 
+  // --- Volume is applied straight to the media element (the site's own
+  // volume control lives in the bar the app hides) and kept in localStorage.
+  let volume = 1;
+  let muted = false;
+  try {
+    const saved = parseFloat(localStorage.getItem('scd.volume'));
+    if (saved >= 0 && saved <= 1) volume = saved;
+    muted = localStorage.getItem('scd.muted') === '1';
+  } catch (_) {}
+  const applyVolume = (el) => {
+    if (!el) return;
+    if (Math.abs(el.volume - volume) > 0.001) el.volume = volume;
+    if (el.muted !== muted) el.muted = muted;
+  };
+  const saveVolume = () => {
+    try {
+      localStorage.setItem('scd.volume', String(volume));
+      localStorage.setItem('scd.muted', muted ? '1' : '0');
+    } catch (_) {}
+  };
+
   // --- Media elements. SoundCloud plays through <audio> that is often not
   // attached to the DOM, so we catch it on play().
   let media = null;
   const watched = new WeakSet();
   const watch = (el) => {
     media = el;
+    applyVolume(el);
     if (watched.has(el)) return;
     watched.add(el);
     ['play', 'playing', 'pause', 'ended', 'seeked', 'durationchange'].forEach((ev) =>
       el.addEventListener(ev, () => schedule(), { passive: true }));
+    ['playing', 'loadedmetadata'].forEach((ev) =>
+      el.addEventListener(ev, () => applyVolume(el), { passive: true }));
   };
   const origPlay = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
@@ -82,7 +106,7 @@
 
   function readState() {
     const titleLink = q('.playbackSoundBadge__titleLink');
-    if (!titleLink && !metadata) return { hasTrack: false };
+    if (!titleLink && !metadata) return { hasTrack: false, volume, muted };
 
     const playButton = q('.playControls__play');
     const playing = playButton
@@ -95,7 +119,8 @@
         || text(q('span[aria-hidden="true"]', titleLink))
         || text(titleLink);
     }
-    let artist = text(q('.playbackSoundBadge__lightLink'));
+    const artistLink = q('.playbackSoundBadge__lightLink');
+    let artist = text(artistLink);
     let artwork = largeArtwork(backgroundURL(q('.playbackSoundBadge [style*="background-image"]')));
     if (metadata) {
       title = title || metadata.title || '';
@@ -138,6 +163,10 @@
       shuffle: !!shuffle && shuffle.classList.contains('m-shuffling'),
       repeat: repeatMode,
       url: titleLink ? titleLink.href : '',
+      artistUrl: artistLink ? artistLink.href : '',
+      queueVisible: !!q('.m-queueVisible'),
+      volume,
+      muted,
     };
   }
 
@@ -201,6 +230,25 @@
     like() { return click(q(SEL.like)); },
     shuffle() { return click(q(SEL.shuffle)); },
     repeat() { return click(q(SEL.repeat)); },
+    toggleQueue() { return click(q('.playbackSoundBadge__showQueue')); },
+    setVolume(value) {
+      volume = Math.min(1, Math.max(0, Number(value) || 0));
+      muted = false;
+      applyVolume(media);
+      saveVolume();
+      schedule();
+      return volume;
+    },
+    toggleMute() {
+      muted = !muted;
+      applyVolume(media);
+      saveVolume();
+      schedule();
+      return muted;
+    },
+    search(query) {
+      return api.navigate('/search?q=' + encodeURIComponent(query));
+    },
     seek(seconds) {
       if (callAction('seekto', { seekTime: seconds })) return true;
       const wrap = q('.playbackTimeline__progressWrapper');
@@ -245,6 +293,14 @@
       input.focus();
       input.select();
       return true;
+    },
+    debugQuery(selector) {
+      const all = document.querySelectorAll(selector);
+      return JSON.stringify({
+        selector,
+        count: all.length,
+        html: all[0] ? all[0].outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').slice(0, 8000) : null,
+      });
     },
     debugDump() {
       const bar = q('.playControls');

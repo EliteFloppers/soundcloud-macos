@@ -118,6 +118,28 @@ check("audio element captured", dump["media"] is [String: Any], dump["media"] ??
 check("media session handler captured", (dump["actions"] as? [String])?.contains("nexttrack") == true, dump["actions"] ?? "nil")
 check("media session metadata still readable", js("navigator.mediaSession.metadata.title") as? String == "MS")
 
+check("artist url", state()["artistUrl"] as? String == "https://soundcloud.com/artist-name", state()["artistUrl"] ?? "nil")
+check("queue hidden initially", state()["queueVisible"] as? Bool == false)
+_ = js("__scd.toggleQueue()")
+check("toggleQueue opens the queue", state()["queueVisible"] as? Bool == true)
+
+_ = js("window.__testAudio = new Audio(); window.__testAudio.play().catch(() => {}); true")
+check("setVolume", (js("__scd.setVolume(0.4)") as? NSNumber)?.doubleValue == 0.4)
+check("volume applied to the audio element", (js("window.__testAudio.volume") as? NSNumber).map { abs($0.doubleValue - 0.4) < 0.001 } == true)
+check("volume reported in state", (state()["volume"] as? NSNumber)?.doubleValue == 0.4)
+check("volume persisted", js("localStorage.getItem('scd.volume')") as? String == "0.4")
+check("toggleMute mutes", js("__scd.toggleMute()") as? Bool == true && js("window.__testAudio.muted") as? Bool == true)
+check("muted reported in state", state()["muted"] as? Bool == true)
+_ = js("__scd.toggleMute()")
+check("toggleMute unmutes", js("window.__testAudio.muted") as? Bool == false)
+_ = js("const b = new Audio(); b.play().catch(() => {}); window.__testAudio2 = b; true")
+check("volume applied to newly played elements", (js("window.__testAudio2.volume") as? NSNumber).map { abs($0.doubleValue - 0.4) < 0.001 } == true)
+
+_ = js("window.noRouter = false")
+_ = js("__scd.search('daft punk')")
+check("search navigates to /search?q=", js("location.pathname + location.search") as? String == "/search?q=daft%20punk",
+      js("location.pathname + location.search") ?? "nil")
+
 check("never clicked the queue panel or the disabled bar button",
       !log().contains { $0.hasPrefix("wrong:") }, log().filter { $0.hasPrefix("wrong:") })
 

@@ -18,6 +18,10 @@ struct PlayerState: Equatable {
     var isShuffling = false
     var repeatMode = Repeat.none
     var trackURL: URL?
+    var artistURL: URL?
+    var isQueueVisible = false
+    var volume: Double = 1
+    var isMuted = false
 
     init() {}
 
@@ -33,14 +37,10 @@ struct PlayerState: Equatable {
         isShuffling = dict["shuffle"] as? Bool ?? false
         repeatMode = Repeat(rawValue: dict["repeat"] as? String ?? "") ?? .none
         trackURL = (dict["url"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
-    }
-
-    /// Same track and controls, ignoring the playhead.
-    func sameExceptPosition(_ other: PlayerState) -> Bool {
-        var a = self, b = other
-        a.position = 0
-        b.position = 0
-        return a == b
+        artistURL = (dict["artistUrl"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        isQueueVisible = dict["queueVisible"] as? Bool ?? false
+        volume = (dict["volume"] as? NSNumber)?.doubleValue ?? 1
+        isMuted = dict["muted"] as? Bool ?? false
     }
 }
 
@@ -95,17 +95,28 @@ final class PlayerBridge: NSObject, WKScriptMessageHandler {
     func toggleShuffle() { call("shuffle()") }
     func cycleRepeat() { call("repeat()") }
     func seek(to seconds: Double) { call("seek(\(seconds))") }
-    func focusSearch() { call("focusSearch()") }
-
-    func navigate(to path: String) {
-        guard let data = try? JSONEncoder().encode(path), let literal = String(data: data, encoding: .utf8) else { return }
-        call("navigate(\(literal))")
-    }
+    func toggleQueue() { call("toggleQueue()") }
+    func setVolume(_ value: Double) { call("setVolume(\(value))") }
+    func toggleMute() { call("toggleMute()") }
+    func navigate(to path: String) { call("navigate(\(Self.literal(path)))") }
+    func search(_ query: String) { call("search(\(Self.literal(query)))") }
 
     func debugDump() {
         call("debugDump()") { result in
             FileHandle.standardError.write(Data("[scd] dump \(result as? String ?? "nil")\n".utf8))
         }
+    }
+
+    func debugQuery(_ selector: String) {
+        call("debugQuery(\(Self.literal(selector)))") { result in
+            FileHandle.standardError.write(Data("[scd] query \(result as? String ?? "nil")\n".utf8))
+        }
+    }
+
+    /// A JavaScript string literal.
+    private static func literal(_ text: String) -> String {
+        guard let data = try? JSONEncoder().encode(text), let json = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return json
     }
 
     private func call(_ expression: String, completion: ((Any?) -> Void)? = nil) {

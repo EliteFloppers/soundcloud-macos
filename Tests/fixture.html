@@ -52,6 +52,7 @@
     </div>
     <div class="playbackSoundBadge__actions">
       <button class="sc-button-like playbackSoundBadge__like sc-button sc-button-small" id="like">Like</button>
+      <a class="playbackSoundBadge__showQueue sc-ir" id="showQueue" title="Show queue">Queue</a>
     </div>
   </div></div>
 </template>
@@ -85,6 +86,7 @@
     $('next').classList.remove('disabled');
     $('play').classList.add('playing');
     $('like').addEventListener('click', toggleClass('like', 'sc-button-selected'));
+    $('showQueue').addEventListener('click', (e) => { e.preventDefault(); $('bar').classList.toggle('m-queueVisible'); });
     $('timeline').addEventListener('mousedown', (ev) => {
       const r = ev.currentTarget.getBoundingClientRect();
       const t = Math.round((ev.clientX - r.left) / r.width * 215);
