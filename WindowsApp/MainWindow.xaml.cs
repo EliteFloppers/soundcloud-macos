@@ -188,6 +188,12 @@ public partial class MainWindow : Window
     private void NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) return;
+        if (IsGoogleOAuth(uri))
+        {
+            e.Cancel = true;
+            OpenGoogleOAuthExternally(uri, this);
+            return;
+        }
         if (!IsInternal(uri) && !IsInApp(uri))
         {
             e.Cancel = true;
@@ -272,7 +278,13 @@ public partial class MainWindow : Window
 
     private async void NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var requested)
+        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var requested) && IsGoogleOAuth(requested))
+        {
+            e.Handled = true;
+            OpenGoogleOAuthExternally(requested, this);
+            return;
+        }
+        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out requested)
             && !IsInternal(requested) && !IsInApp(requested))
         {
             e.Handled = true;
@@ -287,19 +299,21 @@ public partial class MainWindow : Window
         }
 
         var deferral = e.GetDeferral();
+        PopupWebWindow? popup = null;
         try
         {
-            var popup = new PopupWebWindow(_webViewEnvironment);
-            await popup.InitializeAsync();
+            popup = new PopupWebWindow(_webViewEnvironment);
             popup.Closed += (_, _) => _popups.Remove(popup);
             _popups.Add(popup);
-            e.NewWindow = popup.WebView.CoreWebView2;
-            e.Handled = true;
             popup.Owner = this;
             popup.Show();
+            await popup.InitializeAsync();
+            e.NewWindow = popup.WebView.CoreWebView2;
+            e.Handled = true;
         }
         catch (Exception ex)
         {
+            popup?.Close();
             e.Handled = true;
             MessageBox.Show(this, "Не удалось открыть окно входа.\n\n" + ex.Message, "SoundCloud",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -515,11 +529,23 @@ public partial class MainWindow : Window
         var host = uri.Host.ToLowerInvariant();
         if (host is "soundcloud.com" or "www.soundcloud.com" or "m.soundcloud.com" or "on.soundcloud.com"
             or "secure.soundcloud.com" or "api-auth.soundcloud.com" or "checkout.soundcloud.com"
-            or "accounts.google.com" or "appleid.apple.com")
+            or "appleid.apple.com")
             return true;
         return (host == "facebook.com" || host.EndsWith(".facebook.com", StringComparison.Ordinal))
                && (uri.AbsolutePath.Contains("oauth", StringComparison.OrdinalIgnoreCase)
                    || uri.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static bool IsGoogleOAuth(Uri uri) =>
+        uri.Host.Equals("accounts.google.com", StringComparison.OrdinalIgnoreCase);
+
+    internal static void OpenGoogleOAuthExternally(Uri uri, Window? owner)
+    {
+        MessageBox.Show(owner,
+            "Google не разрешает авторизацию во встроенных браузерах. Запрос будет открыт во внешнем браузере. " +
+            "SoundCloud может не передать эту сессию обратно приложению; для входа здесь используйте пароль SoundCloud.",
+            "Вход через Google", MessageBoxButton.OK, MessageBoxImage.Information);
+        OpenExternal(uri);
     }
 
     private static bool IsInternal(Uri uri) =>
@@ -967,8 +993,15 @@ internal sealed class PopupWebWindow : Window
         {
             if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) return;
             var host = uri.Host.ToLowerInvariant();
+            if (MainWindow.IsGoogleOAuth(uri))
+            {
+                e.Cancel = true;
+                MainWindow.OpenGoogleOAuthExternally(uri, this);
+                Close();
+                return;
+            }
             var isAuth = host is "soundcloud.com" or "www.soundcloud.com" or "secure.soundcloud.com"
-                or "api-auth.soundcloud.com" or "accounts.google.com" or "appleid.apple.com"
+                or "api-auth.soundcloud.com" or "appleid.apple.com"
                 || (host.EndsWith(".facebook.com", StringComparison.Ordinal)
                     && (uri.AbsolutePath.Contains("oauth", StringComparison.OrdinalIgnoreCase)
                         || uri.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase)));
