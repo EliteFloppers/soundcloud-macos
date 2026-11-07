@@ -1,14 +1,19 @@
 // Bridge between the soundcloud.com web player and the native app.
 // Injected at document start into the main frame. Reads the player state
 // (DOM first, then Media Session / <audio> as fallbacks) and posts it to
-// window.webkit.messageHandlers.scd; exposes window.__scd for commands.
+// window.webkit.messageHandlers.scd (macOS) or window.chrome.webview (Windows);
+// exposes window.__scd for commands.
 (() => {
   'use strict';
+  if (window.top !== window) return;
   if (window.__scd) return;
 
   const q = (sel, root = document) => root.querySelector(sel);
   const post = (msg) => {
-    try { window.webkit.messageHandlers.scd.postMessage(msg); } catch (_) {}
+    try {
+      if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg);
+      else window.webkit.messageHandlers.scd.postMessage(msg);
+    } catch (_) {}
   };
 
   // --- Volume is applied straight to the media element (the site's own
