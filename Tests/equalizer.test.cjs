@@ -1,0 +1,108 @@
+// Real Chromium Web Audio test: node Tests/equalizer.test.cjs [browser executable]
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const browser = process.argv[2] || [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+].find(fs.existsSync);
+if (!browser) throw new Error('Pass a Chromium browser executable as the first argument');
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scd-eq-test-'));
+// Use real offline rendering on a local fixture, without navigating to SoundCloud.
+const script = fs.readFileSync(path.join(__dirname, '../WindowsApp/Resources/equalizer.js'), 'utf8')
+  .replace('includes(location.hostname)', "includes('soundcloud.com')");
+const fixture = `<!doctype html><body><pre id="result">RUNNING</pre><script>
+window.AudioContext = window.OfflineAudioContext;
+const messages = [];
+window.chrome.webview = { postMessage: value => messages.push(value) };
+${script}
+async function render(gains, enabled, frequency) {
+  window.__scdEqualizer.configure({ enabled, gains });
+  const context = new OfflineAudioContext(1, 48000, 48000);
+  const oscillator = context.createOscillator();
+  oscillator.frequency.value = frequency;
+  const gain = context.createGain(); gain.gain.value = 0.1;
+  oscillator.connect(gain);
+  if (gain.connect(context.destination) !== context.destination) throw Error('connect return value changed');
+  gain.disconnect(context.destination);
+  gain.connect(context.destination);
+  oscillator.start();
+  const samples = (await context.startRendering()).getChannelData(0).slice(24000);
+  return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+}
+(async () => {
+  const flat = await render([0,0,0,0,0,0], true, 1000);
+  if (Math.abs(flat - 0.1 / Math.sqrt(2)) > 0.0001) throw Error('Flat processing changes level');
+  const bypass = await render([12,-12,12,-12,12,-12], false, 1000);
+  if (Math.abs(bypass / flat - 1) > 0.001) throw Error('Bypass is not unity');
+  const bass = [12,0,0,0,0,0];
+  const low = await render(bass, true, 30);
+  const high = await render(bass, true, 1000);
+  const selectivity = 20 * Math.log10(low / high);
+  if (selectivity < 8) throw Error('Bass filter is ineffective: ' + selectivity);
+  const vocal = [0,0,0,12,0,0];
+  const mid = await render(vocal, true, 1000);
+  const deep = await render(vocal, true, 30);
+  if (20 * Math.log10(mid / deep) < 10) throw Error('Mid filter is ineffective');
+  const clamped = window.__scdEqualizer.configure({ enabled: true, gains: [99,-99,NaN] });
+  if (JSON.stringify(clamped.gains) !== '[12,-12,0,0,0,0]') throw Error('Gain validation failed');
+  if (JSON.parse(localStorage.getItem('scd.equalizer')).gains[0] !== 12) throw Error('Settings not persisted');
+  const audio = document.createElement('audio');
+  Object.defineProperty(audio, 'currentSrc', { value: 'https://example.invalid/audio.mp3' });
+  audio.play().catch(() => {});
+  if (!messages.some(message => message.status === 'restricted')) throw Error('Unsafe non-CORS source was not rejected');
+  document.getElementById('result').textContent = 'PASS: flat, bypass, bass (' + selectivity.toFixed(1) + ' dB), mid, reconnect, clamping, persistence, CORS safety';
+})().catch(error => document.getElementById('result').textContent = 'FAIL: ' + error.stack);
+</script>`;
+const filename = path.join(directory, 'test.html');
+fs.writeFileSync(filename, fixture);
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+(async () => {
+  const profile = path.join(directory, 'profile');
+  const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run',
+    '--no-default-browser-check', '--user-data-dir=' + profile, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
+  let socket;
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  try {
+    const activePort = path.join(profile, 'DevToolsActivePort');
+    for (let i = 0; i < 150 && !fs.existsSync(activePort); i++) await delay(100);
+    const [port, endpoint] = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
+    socket = new WebSocket('ws://127.0.0.1:' + port + endpoint);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let id = 0;
+    const pending = new Map();
+    const errors = [];
+    socket.onmessage = event => {
+      const message = JSON.parse(event.data);
+      if (message.id && pending.has(message.id)) {
+        const { resolve, reject } = pending.get(message.id); pending.delete(message.id);
+        if (message.error) reject(Error(JSON.stringify(message.error))); else resolve(message.result);
+      }
+      if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.text);
+    };
+    const command = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      const key = ++id; pending.set(key, { resolve, reject });
+      socket.send(JSON.stringify({ id: key, method, params, sessionId }));
+    });
+    const { targetId } = await command('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
+    await command('Runtime.enable', {}, sessionId);
+    await command('Page.navigate', { url: 'file:///' + filename.replaceAll('\\', '/') }, sessionId);
+    let result;
+    for (let i = 0; i < 200; i++) {
+      const response = await command('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent", returnByValue: true }, sessionId);
+      result = response.result?.value;
+      if (result && result !== 'RUNNING') break;
+      await delay(100);
+    }
+    if (!result?.startsWith('PASS:')) throw Error((result || 'No result') + ': ' + errors.join('; '));
+    console.log(result);
+    await command('Browser.close');
+  } finally {
+    socket?.close(); child.kill();
+    await Promise.race([exited, delay(3000)]);
+    if (path.dirname(path.resolve(directory)) === path.resolve(os.tmpdir()) && path.basename(directory).startsWith('scd-eq-test-'))
+      fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

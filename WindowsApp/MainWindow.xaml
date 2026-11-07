@@ -273,6 +273,8 @@
         </Grid>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="EqualizerButton" Content="≋" Style="{StaticResource ChromeButtonStyle}" ToolTip="Эквалайзер"
+                  Click="Equalizer_Click" FontSize="24" />
           <Button x:Name="QueueButton" Content="☷" Style="{StaticResource ChromeButtonStyle}" ToolTip="Очередь"
                   Click="Queue_Click" IsEnabled="False" FontSize="18" />
           <Button x:Name="MuteButton" Content="◖))" Style="{StaticResource ChromeButtonStyle}" ToolTip="Выключить звук"

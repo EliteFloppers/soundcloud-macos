@@ -16,6 +16,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <Resource Include="Resources\SoundCloud.ico" />
+    <EmbeddedResource Include="Resources\equalizer.js" LogicalName="SoundCloud.Windows.equalizer.js" />
     <EmbeddedResource Include="..\Resources\bridge.js" Link="bridge.js" LogicalName="SoundCloud.Windows.bridge.js" />
     <EmbeddedResource Include="..\Resources\theme.css" Link="theme.css" LogicalName="SoundCloud.Windows.theme.css" />
   </ItemGroup>

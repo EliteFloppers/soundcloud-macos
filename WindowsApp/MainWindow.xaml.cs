@@ -91,6 +91,7 @@ public partial class MainWindow : Window
             core.NewWindowRequested += NewWindowRequested;
             core.DownloadStarting += DownloadStarting;
 
+            await InstallEqualizerAsync(core);
             var bridge = ReadResource("SoundCloud.Windows.bridge.js");
             await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge);
             var css = ReadResource("SoundCloud.Windows.theme.css");
