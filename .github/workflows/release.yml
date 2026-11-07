@@ -38,7 +38,7 @@ jobs:
         run: bash build.sh
       - name: Verify and package app
         run: |
-          lipo -verify_arch arm64 x86_64 build/SoundCloud.app/Contents/MacOS/SoundCloud
+          lipo build/SoundCloud.app/Contents/MacOS/SoundCloud -verify_arch arm64 x86_64
           codesign --verify --deep --strict build/SoundCloud.app
           mkdir -p release
           ditto -c -k --sequesterRsrc --keepParent build/SoundCloud.app "release/SoundCloud-$(cat VERSION)-macOS-universal.zip"
