@@ -7,7 +7,8 @@ param(
 $ErrorActionPreference = "Stop"
 $Project = Join-Path $PSScriptRoot "WindowsApp\SoundCloud.Windows.csproj"
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
-    $Output = Join-Path $PSScriptRoot "build\windows\$Runtime"
+    $DefaultFolder = if ($Runtime -eq "win-x64") { "win-x64-google-oauth" } else { $Runtime }
+    $Output = Join-Path $PSScriptRoot "build\windows\$DefaultFolder"
 } else {
     $OutputTarget = if ([IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $PSScriptRoot $OutputDirectory }
     $Output = [IO.Path]::GetFullPath($OutputTarget)
