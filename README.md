@@ -58,7 +58,7 @@
 
     .\build-windows.ps1
 
-Готовое приложение появится в build\windows\win-x64-google-oauth\SoundCloud.exe. Для ARM64 можно выполнить .\build-windows.ps1 -Runtime win-arm64. Публикация включает .NET, но для встроенного браузера на компьютере должен быть установлен Microsoft Edge WebView2 Runtime.
+Готовое приложение появится в build\windows\win-x64-current\SoundCloud.exe. Для ARM64 можно выполнить .\build-windows.ps1 -Runtime win-arm64. Публикация включает .NET, но для встроенного браузера на компьютере должен быть установлен Microsoft Edge WebView2 Runtime.
 
 Для публикации в другую папку используйте параметр -OutputDirectory, например .\build-windows.ps1 -OutputDirectory .\build\windows\custom-build.
 

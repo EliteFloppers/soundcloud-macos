@@ -954,6 +954,7 @@ public partial class MainWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         _windowSource = HwndSource.FromHwnd(handle);
         _windowSource?.AddHook(WindowMessageHook);
+        _windowSource?.AddHook(WindowWorkArea.HandleMessage);
         try
         {
             var darkMode = 1;
