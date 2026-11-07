@@ -104,8 +104,10 @@
           </DockPanel>
         </Border>
       </Grid>
-      <Border Grid.Column="2" Background="#121212" CornerRadius="8" ClipToBounds="True">
-        <wv2:WebView2 x:Name="SoundCloudView" />
+      <Border Grid.Column="2" Background="#121212" CornerRadius="8" ClipToBounds="True"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <wv2:WebView2 x:Name="SoundCloudView" Width="Auto" Height="Auto"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0" />
       </Border>
     </Grid>
 

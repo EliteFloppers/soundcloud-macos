@@ -1,11 +1,17 @@
 param(
     [ValidateSet("win-x64", "win-arm64")]
-    [string]$Runtime = "win-x64"
+    [string]$Runtime = "win-x64",
+    [string]$OutputDirectory
 )
 
 $ErrorActionPreference = "Stop"
 $Project = Join-Path $PSScriptRoot "WindowsApp\SoundCloud.Windows.csproj"
-$Output = Join-Path $PSScriptRoot "build\windows\$Runtime"
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    $Output = Join-Path $PSScriptRoot "build\windows\$Runtime"
+} else {
+    $OutputTarget = if ([IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $PSScriptRoot $OutputDirectory }
+    $Output = [IO.Path]::GetFullPath($OutputTarget)
+}
 
 if (-not (Test-Path $Project)) {
     throw "Windows project was not found: $Project"
