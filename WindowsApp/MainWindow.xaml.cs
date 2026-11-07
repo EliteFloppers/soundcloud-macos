@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private string? _filter;
     private Uri? _pendingCommandUrl;
     private Uri? _pendingPageUrl;
+    private string _librarySearch = "";
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayPlayItem;
     private Forms.ToolStripMenuItem? _trayLikeItem;
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
         LibraryList.ItemsSource = _library;
         _positionTimer.Tick += (_, _) => UpdatePositionDisplay();
         _libraryTimer.Tick += async (_, _) => await RefreshLibraryAsync();
+        StateChanged += (_, _) => UpdateWindowStateButton();
         Activated += async (_, _) => await RefreshLibraryAsync(TimeSpan.FromSeconds(60));
     }
 
@@ -385,7 +387,7 @@ public partial class MainWindow : Window
     {
         if (updateCache) _allLibraryItems = items.ToList();
         _library.Clear();
-        if (_filter != "albums")
+        if (_filter != "albums" && MatchesLibrarySearch("Любимые треки", "Плейлист"))
         {
             _library.Add(new LibraryEntry
             {
@@ -403,9 +405,14 @@ public partial class MainWindow : Window
                     "albums" => item.Kind == "album",
                     "playlists" => item.Kind != "album",
                     _ => true
-                })
+                } && MatchesLibrarySearch(item.Title, item.Subtitle))
                 _library.Add(item);
     }
+
+    private bool MatchesLibrarySearch(string title, string subtitle) =>
+        string.IsNullOrWhiteSpace(_librarySearch)
+        || title.Contains(_librarySearch, StringComparison.CurrentCultureIgnoreCase)
+        || subtitle.Contains(_librarySearch, StringComparison.CurrentCultureIgnoreCase);
 
     private void UpdatePlayerControls()
     {
@@ -420,8 +427,15 @@ public partial class MainWindow : Window
         RepeatButton.Foreground = _player.Repeat == "none" ? (Brush)FindResource("SubtextBrush") : ActiveBrush;
         RepeatButton.ToolTip = _player.Repeat switch { "one" => "Повтор одного трека", "all" => "Повтор всех треков", _ => "Повтор выключен" };
         QueueButton.Foreground = _player.QueueVisible ? ActiveBrush : (Brush)FindResource("SubtextBrush");
+        DetailLikeButton.Content = _player.Liked ? "♥" : "♡";
+        DetailLikeButton.Foreground = _player.Liked ? ActiveBrush : (Brush)FindResource("SubtextBrush");
         MuteButton.Content = _player.Muted || _player.Volume == 0 ? "◖" : _player.Volume < 0.5 ? "◖" : "◖))";
         MuteButton.ToolTip = _player.Muted ? "Включить звук" : "Выключить звук";
+        DetailTrackTitle.Text = _player.HasTrack && !string.IsNullOrWhiteSpace(_player.Title) ? _player.Title : "Пока ничего не играет";
+        DetailTrackArtist.Text = _player.HasTrack ? _player.Artist : "Выбери трек на SoundCloud";
+        DetailInfoText.Text = _player.HasTrack && !string.IsNullOrWhiteSpace(_player.Artist)
+            ? $"{_player.Title}\n{_player.Artist}"
+            : "Здесь появится информация о текущем треке";
 
         var enabled = _player.HasTrack;
         LikeButton.IsEnabled = enabled;
@@ -430,10 +444,12 @@ public partial class MainWindow : Window
         NextButton.IsEnabled = enabled;
         RepeatButton.IsEnabled = enabled;
         QueueButton.IsEnabled = enabled;
+        DetailLikeButton.IsEnabled = enabled;
 
         if (!VolumeSlider.IsMouseCaptureWithin && !VolumeSlider.IsKeyboardFocusWithin)
             VolumeSlider.Value = _player.Muted ? 0 : Math.Clamp(_player.Volume, 0, 1);
         SetImage(ArtworkImage, _player.Artwork);
+        SetImage(DetailArtworkImage, _player.Artwork);
     }
 
     private void UpdatePositionDisplay()
@@ -602,6 +618,11 @@ public partial class MainWindow : Window
         await SearchAsync();
     }
 
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchPlaceholderText.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SearchBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (SearchBox.Text.Length > 0) SearchBox.SelectAll();
@@ -612,10 +633,73 @@ public partial class MainWindow : Window
     private void Filter_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not string filter) return;
-        _filter = _filter == filter ? null : filter;
-        PlaylistsFilterButton.Background = _filter == "playlists" ? ActiveBrush : (Brush)FindResource("ElevatedBrush");
-        AlbumsFilterButton.Background = _filter == "albums" ? ActiveBrush : (Brush)FindResource("ElevatedBrush");
+        _filter = filter == "all" || _filter == filter ? null : filter;
+        var inactive = (Brush)FindResource("ElevatedBrush");
+        EverythingFilterButton.Background = _filter is null ? Brushes.White : inactive;
+        EverythingFilterButton.Foreground = _filter is null ? Brushes.Black : Brushes.White;
+        PlaylistsFilterButton.Background = _filter == "playlists" ? Brushes.White : inactive;
+        PlaylistsFilterButton.Foreground = _filter == "playlists" ? Brushes.Black : Brushes.White;
+        AlbumsFilterButton.Background = _filter == "albums" ? Brushes.White : inactive;
+        AlbumsFilterButton.Foreground = _filter == "albums" ? Brushes.Black : Brushes.White;
         RebuildLibrary(_allLibraryItems, updateCache: false);
+    }
+
+    private void LibrarySearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _librarySearch = LibrarySearchBox.Text.Trim();
+        RebuildLibrary(_allLibraryItems, updateCache: false);
+    }
+
+    private void LibraryFocus_Click(object sender, RoutedEventArgs e)
+    {
+        LibrarySearchBox.Focus();
+    }
+
+    private async void Profile_Click(object sender, RoutedEventArgs e) => await NavigatePathAsync("/you");
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+    private void MaximizeRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+            SystemCommands.RestoreWindow(this);
+        else
+            SystemCommands.MaximizeWindow(this);
+        UpdateWindowStateButton();
+    }
+
+    private void UpdateWindowStateButton()
+    {
+        if (MaximizeButton is null) return;
+        var maximized = WindowState == WindowState.Maximized;
+        MaximizeButton.Content = maximized ? "❐" : "□";
+        MaximizeButton.ToolTip = maximized ? "Восстановить" : "Развернуть";
+    }
+
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source
+            && (FindVisualAncestor<Button>(source) is not null || FindVisualAncestor<TextBox>(source) is not null))
+            return;
+
+        if (e.ClickCount == 2)
+        {
+            MaximizeRestore_Click(this, new RoutedEventArgs());
+            return;
+        }
+        if (WindowState != WindowState.Maximized) DragMove();
+    }
+
+    private static T? FindVisualAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        while (source is not null)
+        {
+            if (source is T match) return match;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return null;
     }
 
     private async void LibraryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -659,7 +743,11 @@ public partial class MainWindow : Window
         UpdatePlayerControls();
     }
 
-    private async void Artwork_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private async void Artwork_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => await OpenCurrentTrackAsync();
+
+    private async void OpenCurrentTrack_Click(object sender, RoutedEventArgs e) => await OpenCurrentTrackAsync();
+
+    private async Task OpenCurrentTrackAsync()
     {
         if (_player.TrackUrl is not null) await OpenUrlAsync(_player.TrackUrl);
     }
