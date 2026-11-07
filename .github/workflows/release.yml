@@ -1,0 +1,132 @@
+name: Build and release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (must match VERSION)
+        required: true
+        default: v1.0.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  macos:
+    name: macOS Universal
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate version
+        run: |
+          test "$RELEASE_TAG" = "v$(cat VERSION)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)" = "$(cat VERSION)"
+      - name: Test WebKit bridge
+        timeout-minutes: 3
+        run: swift Tests/BridgeTest.swift .
+      - name: Build universal app
+        run: bash build.sh
+      - name: Verify and package app
+        run: |
+          lipo -verify_arch arm64 x86_64 build/SoundCloud.app/Contents/MacOS/SoundCloud
+          codesign --verify --deep --strict build/SoundCloud.app
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent build/SoundCloud.app "release/SoundCloud-$(cat VERSION)-macOS-universal.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: release/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($env:RELEASE_TAG -ne "v$version") { throw 'Tag does not match VERSION' }
+          [xml]$project = Get-Content WindowsApp/SoundCloud.Windows.csproj
+          if ($project.Project.PropertyGroup.Version -ne $version) { throw 'Windows version mismatch' }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.arch == 'x64'
+        with:
+          node-version: 24.x
+      - name: Test equalizer in Chromium
+        if: matrix.arch == 'x64'
+        run: node Tests/equalizer.test.cjs
+      - name: Build and package executable
+        shell: pwsh
+        env:
+          BUILD_ARCH: ${{ matrix.arch }}
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          ./build-windows.ps1 -Runtime "win-$env:BUILD_ARCH" -OutputDirectory build/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $info = (Get-Item build/publish/SoundCloud.exe).VersionInfo
+          if ($info.FileVersion -ne "$version.0" -or $info.ProductVersion -ne $version) { throw 'Executable version mismatch' }
+          New-Item -ItemType Directory -Path release -Force | Out-Null
+          Compress-Archive -Path build/publish/SoundCloud.exe -DestinationPath "release/SoundCloud-$version-Windows-$env:BUILD_ARCH.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: release/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish release
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Check assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          test "$RELEASE_TAG" = "v$version"
+          for platform in macOS-universal Windows-x64 Windows-arm64; do
+            test -s "release/SoundCloud-$version-$platform.zip"
+          done
+          if git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null 2>&1; then
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+          fi
+          (cd release && sha256sum *.zip > SHA256SUMS.txt)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+            gh release edit "$RELEASE_TAG" --notes-file RELEASE_NOTES.md --draft=false --latest
+          else
+            gh release create "$RELEASE_TAG" release/* --target "$GITHUB_SHA" --title "SoundCloud $version" --notes-file RELEASE_NOTES.md --latest
+          fi
