@@ -126,12 +126,19 @@ public partial class MainWindow : Window
         return """
             (() => {
               if (!['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(location.hostname)) return;
-              const style = document.createElement('style');
-              style.id = 'scd-theme';
-              style.textContent =
+              const installTheme = () => {
+                const root = document.documentElement;
+                if (!root) return false;
+                if (!document.getElementById('scd-theme')) {
+                  const style = document.createElement('style');
+                  style.id = 'scd-theme';
+                  style.textContent =
             """ + cssLiteral + """
-            ;
-              document.documentElement.appendChild(style);
+                  ;
+                  (document.head || root).appendChild(style);
+                }
+                return true;
+              };
               const forceDark = () => {
                 const body = document.body;
                 if (body && !body.classList.contains('theme-dark')) {
@@ -139,10 +146,24 @@ public partial class MainWindow : Window
                   body.classList.add('theme-dark');
                 }
               };
-              document.addEventListener('DOMContentLoaded', () => {
+              if (!installTheme()) {
+                const rootObserver = new MutationObserver(() => {
+                  if (installTheme()) rootObserver.disconnect();
+                });
+                rootObserver.observe(document, { childList: true });
+              }
+              const initializeTheme = () => {
+                installTheme();
                 forceDark();
-                new MutationObserver(forceDark).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-              });
+                if (document.body) {
+                  new MutationObserver(forceDark).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+                }
+              };
+              if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initializeTheme, { once: true });
+              } else {
+                initializeTheme();
+              }
             })();
             """;
     }
