@@ -279,8 +279,9 @@
                   Click="Queue_Click" IsEnabled="False" FontSize="18" />
           <Button x:Name="MuteButton" Content="◖))" Style="{StaticResource ChromeButtonStyle}" ToolTip="Выключить звук"
                   Click="Mute_Click" Margin="8,0,5,0" FontSize="17" />
-          <Slider x:Name="VolumeSlider" Width="104" Minimum="0" Maximum="1" Value="1" Style="{StaticResource PlayerSliderStyle}"
-                  PreviewMouseLeftButtonUp="VolumeSlider_Commit" PreviewKeyUp="VolumeSlider_Commit" />
+          <Slider x:Name="VolumeSlider" Width="104" Minimum="0" Maximum="1" Value="1" SmallChange="0.05" LargeChange="0.10"
+                  Style="{StaticResource PlayerSliderStyle}" Background="Transparent" IsMoveToPointEnabled="True"
+                  AutomationProperties.Name="Громкость" ValueChanged="VolumeSlider_ValueChanged" PreviewMouseWheel="VolumeSlider_MouseWheel" />
         </StackPanel>
       </Grid>
     </Border>

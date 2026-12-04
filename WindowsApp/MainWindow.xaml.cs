@@ -49,6 +49,9 @@ public partial class MainWindow : Window
     private HwndSource? _windowSource;
     private bool _initializing;
     private bool _isExiting;
+    private bool _syncingVolumeSlider;
+    private bool _sendingSliderVolume;
+    private double? _pendingSliderVolume;
 
     public MainWindow()
     {
@@ -430,8 +433,7 @@ public partial class MainWindow : Window
         QueueButton.Foreground = _player.QueueVisible ? ActiveBrush : (Brush)FindResource("SubtextBrush");
         DetailLikeButton.Content = _player.Liked ? "♥" : "♡";
         DetailLikeButton.Foreground = _player.Liked ? ActiveBrush : (Brush)FindResource("SubtextBrush");
-        MuteButton.Content = _player.Muted || _player.Volume == 0 ? "◖" : _player.Volume < 0.5 ? "◖" : "◖))";
-        MuteButton.ToolTip = _player.Muted ? "Включить звук" : "Выключить звук";
+        UpdateVolumeControls();
         DetailTrackTitle.Text = _player.HasTrack && !string.IsNullOrWhiteSpace(_player.Title) ? _player.Title : "Пока ничего не играет";
         DetailTrackArtist.Text = _player.HasTrack ? _player.Artist : "Выбери трек на SoundCloud";
         DetailInfoText.Text = _player.HasTrack && !string.IsNullOrWhiteSpace(_player.Artist)
@@ -447,8 +449,6 @@ public partial class MainWindow : Window
         QueueButton.IsEnabled = enabled;
         DetailLikeButton.IsEnabled = enabled;
 
-        if (!VolumeSlider.IsMouseCaptureWithin && !VolumeSlider.IsKeyboardFocusWithin)
-            VolumeSlider.Value = _player.Muted ? 0 : Math.Clamp(_player.Volume, 0, 1);
         SetImage(ArtworkImage, _player.Artwork);
         SetImage(DetailArtworkImage, _player.Artwork);
     }
@@ -720,13 +720,54 @@ public partial class MainWindow : Window
         UpdatePositionDisplay();
     }
 
-    private async void VolumeSlider_Commit(object sender, RoutedEventArgs e)
+    private void UpdateVolumeControls()
     {
-        var value = Math.Clamp(VolumeSlider.Value, 0, 1);
-        _player.Volume = value;
-        _player.Muted = false;
-        await CallBridgeAsync($"setVolume({value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)})");
-        UpdatePlayerControls();
+        // Incoming player snapshots can lag a drag or a series of wheel steps.
+        if (_sendingSliderVolume || VolumeSlider.IsMouseCaptureWithin) return;
+
+        _syncingVolumeSlider = true;
+        VolumeSlider.Value = _player.Muted ? 0 : _player.Volume;
+        _syncingVolumeSlider = false;
+        UpdateMuteButton(_player.Volume, _player.Muted);
+    }
+
+    private void UpdateMuteButton(double volume, bool muted)
+    {
+        MuteButton.Content = muted || volume < 0.5 ? "◖" : "◖))";
+        MuteButton.ToolTip = muted ? "Включить звук" : "Выключить звук";
+    }
+
+    private void VolumeSlider_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        const double wheelUnitsPerNotch = 120;
+        var slider = (Slider)sender;
+        var value = slider.Value + slider.SmallChange * (e.Delta / wheelUnitsPerNotch);
+        slider.Value = Math.Clamp(value, slider.Minimum, slider.Maximum);
+        e.Handled = true;
+    }
+
+    private async void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_syncingVolumeSlider || SoundCloudView?.CoreWebView2 is null) return;
+
+        _pendingSliderVolume = e.NewValue;
+        UpdateMuteButton(e.NewValue, muted: false);
+        if (_sendingSliderVolume) return;
+
+        // Send the newest value as soon as the current browser call completes.
+        _sendingSliderVolume = true;
+        try
+        {
+            while (_pendingSliderVolume is double value)
+            {
+                _pendingSliderVolume = null;
+                await CallBridgeAsync($"setVolume({value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)})");
+            }
+        }
+        finally
+        {
+            _sendingSliderVolume = false;
+        }
     }
 
     private async void Like_Click(object sender, RoutedEventArgs e) => await CallBridgeAsync("like()");

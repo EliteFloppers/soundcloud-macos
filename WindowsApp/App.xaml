@@ -191,7 +191,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Slider">
-            <Grid Height="18" VerticalAlignment="Center">
+            <Grid Height="18" VerticalAlignment="Center" Background="{TemplateBinding Background}">
               <Border Height="4" Background="#4D4D4D" CornerRadius="2" VerticalAlignment="Center" />
               <Track x:Name="PART_Track" IsDirectionReversed="False">
                 <Track.DecreaseRepeatButton>
