@@ -6,7 +6,7 @@ using System.Windows.Controls;
 
 namespace SoundCloud.Windows;
 
-public partial class EqualizerWindow : Window
+public partial class EqualizerPanel : UserControl
 {
     private readonly EqualizerSettings _settings;
     private readonly Dictionary<string, double[]> _presets = new()
@@ -21,7 +21,7 @@ public partial class EqualizerWindow : Window
     private bool _updating;
     public event EventHandler? SettingsChanged;
 
-    internal EqualizerWindow(EqualizerSettings settings)
+    internal EqualizerPanel(EqualizerSettings settings)
     {
         _settings = settings;
         _updating = true;
@@ -49,10 +49,11 @@ public partial class EqualizerWindow : Window
         StatusText.Text = !_settings.Enabled ? "Эквалайзер выключен"
             : status switch
             {
-                "active" => "Эквалайзер подключён к аудиовыходу",
-                "restricted" => "Этот поток не разрешает обработку звука. Исходный звук сохранён.",
+                "active" => "Обработка подключена",
+                "restricted" => "Этот поток воспроизводится без эквалайзера.",
                 "unsupported" => "Обработка звука недоступна в текущем браузере",
-                _ => "Настройки готовы · Запусти трек; при необходимости нажми Play на странице"
+                "waiting" => "Для подключения нажми Play на странице SoundCloud.",
+                _ => "Запусти трек, чтобы подключить обработку."
             };
     }
 

@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeEqualizerPopup();
         LibraryList.ItemsSource = _library;
         _positionTimer.Tick += (_, _) => UpdatePositionDisplay();
         _libraryTimer.Tick += async (_, _) => await RefreshLibraryAsync();

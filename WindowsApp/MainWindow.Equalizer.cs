@@ -1,9 +1,12 @@
 using System;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 
 namespace SoundCloud.Windows;
@@ -11,9 +14,53 @@ namespace SoundCloud.Windows;
 public partial class MainWindow
 {
     private readonly EqualizerSettings _equalizer = EqualizerSettings.Load();
-    private EqualizerWindow? _equalizerWindow;
-    private CancellationTokenSource? _equalizerPending;
+    private readonly DispatcherTimer _equalizerApply = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly DispatcherTimer _equalizerSave = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private EqualizerPanel _equalizerPanel = null!;
     private string _equalizerStatus = "ready";
+
+    private void InitializeEqualizerPopup()
+    {
+        _equalizerPanel = new EqualizerPanel(_equalizer);
+        _equalizerPanel.SettingsChanged += EqualizerSettingsChanged;
+        _equalizerApply.Tick += async (_, _) =>
+        {
+            _equalizerApply.Stop();
+            await ApplyEqualizerAsync();
+        };
+        _equalizerSave.Tick += (_, _) => SaveEqualizer();
+        Closed += (_, _) =>
+        {
+            _equalizerApply.Stop();
+            if (_equalizerSave.IsEnabled) SaveEqualizer();
+        };
+        // The preset dropdown owns mouse capture while it is open.
+        _equalizerPanel.PresetBox.DropDownOpened += (_, _) => EqualizerPopup.StaysOpen = true;
+        _equalizerPanel.PresetBox.DropDownClosed += (_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => EqualizerPopup.StaysOpen = false);
+        EqualizerPopup.Closed += (_, _) => _equalizerPanel.PresetBox.IsDropDownOpen = false;
+        _equalizerPanel.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Escape || _equalizerPanel.PresetBox.IsDropDownOpen) return;
+            EqualizerPopup.SetCurrentValue(Popup.IsOpenProperty, false);
+            EqualizerButton.Focus();
+            args.Handled = true;
+        };
+        EqualizerPopup.Child = _equalizerPanel;
+        EqualizerPopup.PlacementTarget = EqualizerButton;
+        EqualizerButton.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(Popup.IsOpen))
+        {
+            Source = EqualizerPopup,
+            Mode = BindingMode.TwoWay
+        });
+        EqualizerPopup.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
+        [
+            new CustomPopupPlacement(new Point(targetSize.Width - popupSize.Width, -popupSize.Height - 8), PopupPrimaryAxis.Horizontal)
+        ];
+        LocationChanged += (_, _) => EqualizerPopup.SetCurrentValue(Popup.IsOpenProperty, false);
+        SizeChanged += (_, _) => EqualizerPopup.SetCurrentValue(Popup.IsOpenProperty, false);
+        Deactivated += (_, _) => EqualizerPopup.SetCurrentValue(Popup.IsOpenProperty, false);
+    }
 
     private async Task InstallEqualizerAsync(CoreWebView2 core)
     {
@@ -26,11 +73,12 @@ public partial class MainWindow
             {
                 using var message = JsonDocument.Parse(e.WebMessageAsJson);
                 var root = message.RootElement;
-                if (root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "equalizer"
+                if (root.ValueKind == JsonValueKind.Object
+                    && root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "equalizer"
                     && root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String)
                 {
                     _equalizerStatus = status.GetString() ?? "ready";
-                    _equalizerWindow?.UpdateStatus(_equalizerStatus);
+                    _equalizerPanel.UpdateStatus(_equalizerStatus);
                 }
             }
             catch (JsonException) { }
@@ -38,34 +86,25 @@ public partial class MainWindow
         UpdateEqualizerButton();
     }
 
-    private void Equalizer_Click(object sender, RoutedEventArgs e)
+    private void EqualizerPopup_Opened(object? sender, EventArgs e)
     {
-        if (_equalizerWindow is not null) { _equalizerWindow.Activate(); return; }
-        var window = new EqualizerWindow(_equalizer) { Owner = this };
-        _equalizerWindow = window;
-        window.SettingsChanged += EqualizerSettingsChanged;
-        window.UpdateStatus(_equalizerStatus);
-        window.Closed += (_, _) => { _equalizer.Save(); _equalizerWindow = null; };
-        window.ShowDialog();
+        _equalizerPanel.UpdateStatus(_equalizerStatus);
+        _equalizerPanel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
 
-    private async void EqualizerSettingsChanged(object? sender, EventArgs e)
+    private void EqualizerSettingsChanged(object? sender, EventArgs e)
     {
         UpdateEqualizerButton();
-        _equalizerWindow?.UpdateStatus(_equalizerStatus);
-        _equalizerPending?.Cancel();
-        _equalizerPending?.Dispose();
-        var cancellation = new CancellationTokenSource();
-        _equalizerPending = cancellation;
-        try
-        {
-            await Task.Delay(70, cancellation.Token);
-            var saved = _equalizer.Save();
-            await ApplyEqualizerAsync();
-            if (!saved && _equalizerWindow is not null)
-                _equalizerWindow.StatusText.Text = "Звук настроен, но сохранить настройки на диск не удалось";
-        }
-        catch (OperationCanceledException) { }
+        _equalizerPanel.UpdateStatus(_equalizerStatus);
+        _equalizerApply.Start();
+        _equalizerSave.Stop();
+        _equalizerSave.Start();
+    }
+
+    private void SaveEqualizer()
+    {
+        _equalizerSave.Stop();
+        if (!_equalizer.Save()) _equalizerPanel.StatusText.Text = "Не удалось сохранить настройки на диск";
     }
 
     private async Task ApplyEqualizerAsync()

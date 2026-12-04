@@ -15,13 +15,12 @@ public sealed class EqualizerCurve : FrameworkElement
     private bool _dragging;
     public event EventHandler? GainsChanged;
     public double[] Gains => (double[])_gains.Clone();
-    private Rect Plot => new(78, 24, Math.Max(1, ActualWidth - 112), Math.Max(1, ActualHeight - 78));
+    private Rect Plot => new(56, 14, Math.Max(1, ActualWidth - 80), Math.Max(1, ActualHeight - 48));
 
     public EqualizerCurve()
     {
         Focusable = true;
         Cursor = Cursors.Hand;
-        MinHeight = 240;
         ToolTip = "Перетаскивай точки. Стрелки ← → выбирают частоту, ↑ ↓ меняют усиление.";
         AutomationPropertiesName();
     }
@@ -49,7 +48,7 @@ public sealed class EqualizerCurve : FrameworkElement
         for (int i = 0; i < 6; i++)
         {
             dc.DrawLine(gridPen, new Point(points[i].X, plot.Top), new Point(points[i].X, plot.Bottom));
-            Text(dc, Labels[i], new Point(points[i].X - 23, plot.Bottom + 20));
+            Text(dc, Labels[i], new Point(points[i].X - 19, plot.Bottom + 12));
         }
         var line = new StreamGeometry();
         using (var context = line.Open()) { context.BeginFigure(points[0], false, false); Curve(context, points); }
