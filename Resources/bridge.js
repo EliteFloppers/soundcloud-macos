@@ -152,13 +152,22 @@
         || text(titleLink);
     }
     const artistLink = q('.playbackSoundBadge__lightLink');
-    let artist = text(artistLink);
+    const visible = value => /[^\s\p{Cf}]/u.test(value || '') ? value.trim() : '';
+    let artist = visible(text(artistLink));
     let artwork = largeArtwork(backgroundURL(q('.playbackSoundBadge [style*="background-image"]')));
     if (metadata) {
       title = title || metadata.title || '';
-      artist = artist || metadata.artist || '';
+      artist = artist || visible(metadata.artist);
       const art = metadata.artwork;
       if (!artwork && art && art.length) artwork = art[art.length - 1].src;
+    }
+
+    // Some uploaders use only a direction mark as their display name.
+    if (!artist) {
+      const profile = artistLink?.href?.match(/^https:\/\/(?:www\.)?soundcloud\.com\/([\w-]+)\/?(?:[?#]|$)/i);
+      const track = titleLink?.href?.match(/^https:\/\/(?:www\.)?soundcloud\.com\/([\w-]+)\/[^/?#]+\/?(?:[?#]|$)/i);
+      const handle = profile?.[1] || track?.[1];
+      if (handle) artist = '@' + handle;
     }
 
     const wrap = q('.playbackTimeline__progressWrapper');
