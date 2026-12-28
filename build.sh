@@ -27,7 +27,29 @@ codesign --verify --deep --strict "$APP"
 echo "Built $APP"
 
 if [ "${1:-}" = "install" ]; then
-  ditto "$APP" /Applications/SoundCloud.app
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/SoundCloud.app
-  echo "Installed /Applications/SoundCloud.app"
+  destination=/Applications/SoundCloud.app
+  if [ -e "$destination" ] || [ -L "$destination" ]; then
+    bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$destination/Contents/Info.plist" 2>/dev/null || true)"
+    if [ -L "$destination" ] || [ "$bundle_id" != "local.soundcloud.desktop" ]; then
+      echo "Another app already occupies $destination" >&2
+      exit 1
+    fi
+  fi
+  # Install a complete signed bundle. Merging into 1.0 would leave obsolete
+  # resources in Contents/Resources and break signature verification.
+  stage="$(mktemp -d /Applications/.scd-install.XXXXXXXX)"
+  restore() {
+    if [ -d "$stage/previous.app" ] && [ ! -e "$destination" ]; then
+      mv "$stage/previous.app" "$destination"
+    fi
+    if [ ! -e "$stage/previous.app" ]; then rm -rf "$stage"; fi
+  }
+  trap restore EXIT
+  ditto "$APP" "$stage/new.app"
+  codesign --verify --deep --strict "$stage/new.app"
+  if [ -d "$destination" ]; then mv "$destination" "$stage/previous.app"; fi
+  mv "$stage/new.app" "$destination"
+  rm -rf "$stage/previous.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$destination"
+  echo "Installed $destination"
 fi
