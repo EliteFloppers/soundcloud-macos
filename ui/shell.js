@@ -223,8 +223,7 @@ document.addEventListener('keydown',e=>{
     if(linkMode) mode(false,'');
     term.blur();
   }
-  if (e.code==='F11') { e.preventDefault(); send('window',{action:'fullscreen'}); }
-  if (!mac && e.ctrlKey && e.code==='KeyQ') { e.preventDefault(); send('window',{action:'quit'}); }
+  if (mac && e.code==='F11' && !e.repeat) { e.preventDefault(); send('window',{action:'fullscreen'}); }
 });
 document.addEventListener('mousedown',e=>{
   if(!e.target.closest('#eq')) send('dismiss');

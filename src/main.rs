@@ -56,7 +56,7 @@ struct Profile {
 impl Profile {
     fn new() -> Result<Self> {
         // Integration tests can only load a loopback fixture in a debug build.
-        #[cfg(all(windows, debug_assertions))]
+        #[cfg(debug_assertions)]
         if let Some(dir) = std::env::var_os("SCD_TEST_DATA") {
             let fixture = std::env::var("SCD_TEST_ORIGIN").ok().and_then(|raw| {
                 let url = links::web_url(&raw)?;
@@ -66,6 +66,7 @@ impl Profile {
             return Ok(Self {
                 dir: PathBuf::from(dir),
                 fixture,
+                #[cfg(windows)]
                 isolated: true,
             });
         }

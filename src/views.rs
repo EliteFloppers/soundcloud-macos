@@ -293,10 +293,16 @@ impl Views {
                 let _ = load.send_event(Event::Loading(matches!(phase, PageLoadEvent::Started)));
             })
             .with_url(url);
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        let builder = builder.with_incognito(fixture.is_some());
         #[cfg(windows)]
         let builder = builder.with_browser_accelerator_keys(false)
             .with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,HardwareMediaKeyHandling");
         let site = builder.build_as_child(&window)?;
+        #[cfg(windows)]
+        for view in [&shell, &site] {
+            crate::windows::accelerators(view, proxy.clone())?;
+        }
         let views = Self {
             panel: None,
             site,
@@ -344,7 +350,10 @@ impl Views {
                 .with_bounds(self.panel_bounds.into());
             #[cfg(windows)]
             let builder = builder.with_environment(self.shell.environment());
-            self.panel = Some(builder.build_as_child(&self.window)?);
+            let view = builder.build_as_child(&self.window)?;
+            #[cfg(windows)]
+            crate::windows::accelerators(&view, self.proxy.clone())?;
+            self.panel = Some(view);
         }
         if let Some(panel) = &self.panel {
             panel.set_visible(open)?;

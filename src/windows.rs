@@ -2,6 +2,7 @@
 use crate::{
     Event, Proxy,
     links::{self, Action, Transport},
+    model::{UiEvent, WindowAction},
 };
 use anyhow::{Context, Result};
 use std::{
@@ -59,6 +60,61 @@ pub fn error(message: &str) {
             MB_OK | MB_ICONERROR,
         );
     }
+}
+
+/// Route window shortcuts even if a third-party iframe has keyboard focus.
+/// Never accept these privileged actions as messages from the website.
+pub fn accelerators(view: &wry::WebView, proxy: Proxy) -> Result<()> {
+    use webview2_com::{
+        AcceleratorKeyPressedEventHandler,
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_PHYSICAL_KEY_STATUS,
+        },
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VK_CONTROL, VK_F, VK_F11, VK_MENU, VK_Q, VK_SHIFT,
+    };
+    use wry::WebViewExtWindows;
+    let mut token = 0;
+    // SAFETY: WebView2 retains the callback for the controller's lifetime.
+    // Only enqueue events here; re-entering WebView2 synchronously can deadlock.
+    unsafe {
+        view.controller().add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = Default::default();
+                let mut key = 0;
+                args.KeyEventKind(&mut kind)?;
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    || GetKeyState(VK_MENU.0.into()) < 0
+                    || GetKeyState(VK_SHIFT.0.into()) < 0
+                {
+                    return Ok(());
+                }
+                args.VirtualKey(&mut key)?;
+                let ctrl = GetKeyState(VK_CONTROL.0.into()) < 0;
+                let window = |action| Event::Ui {
+                    panel: false,
+                    msg: UiEvent::Window { action },
+                };
+                let event = match (key, ctrl) {
+                    (k, true) if k == u32::from(VK_Q.0) => window(WindowAction::Quit),
+                    (k, true) if k == u32::from(VK_F.0) => Event::Command(Action::FocusSearch),
+                    (k, false) if k == u32::from(VK_F11.0) => window(WindowAction::Fullscreen),
+                    _ => return Ok(()),
+                };
+                let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                args.PhysicalKeyStatus(&mut status)?;
+                args.SetHandled(true)?;
+                if !status.WasKeyDown.as_bool() {
+                    let _ = proxy.send_event(event);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
 }
 
 pub fn forward(argument: Option<&str>) -> bool {

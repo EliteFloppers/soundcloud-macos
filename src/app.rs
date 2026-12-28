@@ -358,6 +358,23 @@ impl App {
     }
 
     fn ui(&mut self, panel: bool, msg: UiEvent) {
+        // WKWebView has no CDP endpoint. Drive the same local controls in an
+        // isolated debug build with a fixed, bundled script and loopback player.
+        #[cfg(debug_assertions)]
+        if matches!(msg, UiEvent::Ready)
+            && self.profile.fixture.is_some()
+            && std::env::var_os("SCD_TEST_UI").is_some()
+        {
+            let view = if panel {
+                self.views.panel.as_ref()
+            } else {
+                Some(&self.views.shell)
+            };
+            if let Some(view) = view {
+                eprintln!("Test UI ready (equalizer = {panel})");
+                let _ = view.evaluate_script(include_str!("../Tests/roundtrip.js"));
+            }
+        }
         match msg {
             UiEvent::Ready if panel => self.panel_state(),
             UiEvent::Ready => {

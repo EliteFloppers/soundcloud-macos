@@ -29,7 +29,12 @@ async function until(label, fn, limit=12000) {
 
 async function target(root,folder,title) {
   const file = path.join(root,folder,'EBWebView','DevToolsActivePort');
-  const port = await until(folder+' debug endpoint',()=>fs.existsSync(file) && fs.readFileSync(file,'utf8').split(/\r?\n/)[0],30000);
+  const port = await until(folder+' debug endpoint',()=>fs.existsSync(file) && fs.readFileSync(file,'utf8').split(/\r?\n/)[0],45000)
+    .catch(error => {
+      console.error('Test profiles:', fs.readdirSync(root));
+      console.error('WebView2 profile created:', fs.existsSync(path.dirname(file)));
+      throw error;
+    });
   let names;
   const view=await until('WebView '+title,async ()=>{
     const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();

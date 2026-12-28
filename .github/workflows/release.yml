@@ -45,6 +45,13 @@ jobs:
       - name: Test WebKit bridge
         timeout-minutes: 3
         run: swift Tests/BridgeTest.swift .
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+      - name: Launch Rust desktop with an offline WKWebView player
+        run: |
+          cargo build --locked
+          node Tests/roundtrip.test.cjs
       - name: Build universal app
         run: bash build.sh
       - name: Verify and package app
@@ -84,6 +91,28 @@ jobs:
         if: matrix.arch == 'x64'
         with:
           node-version: 24.x
+      - name: Check the WebView2 runtime on the Windows runner
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          function Get-WebViewRuntimeVersion {
+            $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+            foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE') {
+              $v = Get-ItemPropertyValue -LiteralPath "$root\$key" -Name pv -ErrorAction SilentlyContinue
+              if ($v -and ([version]$v -gt [version]'0.0.0.0')) { return $v }
+            }
+          }
+          if (-not (Get-WebViewRuntimeVersion)) {
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+              throw 'Unexpected WebView2 bootstrapper signature'
+            }
+            $process = Start-Process -FilePath $setup -ArgumentList '/silent','/install' -WindowStyle Hidden -PassThru -Wait
+            if (-not (Get-WebViewRuntimeVersion)) { throw "WebView2 install failed with $($process.ExitCode)" }
+          }
+          Write-Host "WebView2 Runtime $(Get-WebViewRuntimeVersion)"
       - name: Check Rust and the Windows desktop
         if: matrix.arch == 'x64'
         shell: pwsh
@@ -96,6 +125,8 @@ jobs:
           cargo build --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node Tests/equalizer.test.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node Tests/roundtrip.test.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node Tests/desktop.test.cjs
       - name: Build and package executable
