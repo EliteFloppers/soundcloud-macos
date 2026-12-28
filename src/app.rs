@@ -190,9 +190,16 @@ impl App {
     }
     fn update_navigation(&mut self) {
         let site = &self.views.site;
-        let url = site.url().unwrap_or_default();
-        self.views.send("navigation",json!({"url":url,"back":site.can_go_back().unwrap_or(false),"forward":site.can_go_forward().unwrap_or(false)}));
-        if url != self.prefs.last_url && links::web_url(&url).is_some_and(|u| links::is_main(&u)) {
+        let url = site.url().ok().filter(|url| links::can_restore(url));
+        self.views.send(
+            "navigation",
+            json!({
+                "url": url.as_deref().unwrap_or_default(),
+                "back": site.can_go_back().unwrap_or(false),
+                "forward": site.can_go_forward().unwrap_or(false)
+            }),
+        );
+        if let Some(url) = url.filter(|s| s != &self.prefs.last_url) {
             self.prefs.last_url = url;
             self.changed();
         }

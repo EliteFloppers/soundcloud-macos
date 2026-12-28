@@ -37,3 +37,15 @@ for (const method of ['pushState', 'replaceState']) {
 window.addEventListener('popstate', () => post('location'));
 window.addEventListener('hashchange', () => post('location'));
 document.addEventListener('pointerdown', () => post('click'), true);
+
+// WKWebView's navigation callback also runs for embedded frames. Route
+// deliberate external link clicks through the separate popup handler.
+if (/Mac/.test(navigator.platform)) {
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('a[href]');
+    if (!event.isTrusted || !(link instanceof HTMLAnchorElement) || link.hasAttribute('download')) return;
+    if (!/^https?:$/.test(link.protocol) || /(^|\.)(soundcloud\.com|facebook\.com|accounts\.google\.com|appleid\.apple\.com|account\.apple\.com)$/i.test(link.hostname)) return;
+    link.target = '_blank';
+    link.relList.add('noopener');
+  }, true);
+}

@@ -116,20 +116,35 @@ fn local_builder<'a>(context: &'a mut WebContext, proxy: Proxy, panel: bool) -> 
     builder
 }
 
-fn allowed_navigation(url: &str, proxy: &Proxy, popup: bool, fixture: Option<&str>) -> bool {
+enum Navigation {
+    Player,
+    Login,
+    NewWindow,
+}
+
+fn allowed_navigation(url: &str, proxy: &Proxy, target: Navigation, fixture: Option<&str>) -> bool {
     if url == "about:blank" {
         return true;
     }
     let Some(url) = links::web_url(url) else {
         return false;
     };
-    if fixture.is_some_and(|origin| origin == url.origin().ascii_serialization()) {
-        return true;
+    if let Some(origin) = fixture {
+        return origin == url.origin().ascii_serialization();
     }
     if links::in_app(&url) {
         return true;
     }
-    let _ = proxy.send_event(Event::External { url, popup });
+    // WKNavigationDelegate also sees iframe requests, including sign-in
+    // challenges. Only a new-window request may launch another application.
+    // The privileged IPC handler is in a separate, local WebView.
+    if cfg!(target_os = "macos") && !matches!(target, Navigation::NewWindow) {
+        return url.scheme() == "https";
+    }
+    let _ = proxy.send_event(Event::External {
+        url,
+        popup: matches!(target, Navigation::Login),
+    });
     false
 }
 
@@ -167,7 +182,9 @@ impl Login {
         let nav = proxy.clone();
         let new = proxy.clone();
         let builder = WebViewBuilder::new()
-            .with_navigation_handler(move |url| allowed_navigation(&url, &nav, true, None))
+            .with_navigation_handler(move |url| {
+                allowed_navigation(&url, &nav, Navigation::Login, None)
+            })
             .with_new_window_req_handler(move |url, _| {
                 if let Some(url) = links::web_url(&url) {
                     let _ = new.send_event(Event::External { url, popup: false });
@@ -248,7 +265,7 @@ impl Views {
             .with_devtools(cfg!(debug_assertions))
             .with_initialization_script_for_main_only(site_script(eq, fixture.as_deref()), true)
             .with_navigation_handler(move |url| {
-                allowed_navigation(&url, &nav, false, fixture_nav.as_deref())
+                allowed_navigation(&url, &nav, Navigation::Player, fixture_nav.as_deref())
             })
             .with_ipc_handler(move |req| {
                 if req.body().len() > 1_000_000 {
@@ -269,7 +286,8 @@ impl Views {
                 }
             })
             .with_new_window_req_handler(move |url, features| {
-                if !url.is_empty() && !allowed_navigation(&url, &popup, false, None) {
+                if !url.is_empty() && !allowed_navigation(&url, &popup, Navigation::NewWindow, None)
+                {
                     return NewWindowResponse::Deny;
                 }
                 if let Some(u) = links::web_url(&url).filter(|u| {

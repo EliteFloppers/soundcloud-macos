@@ -61,6 +61,36 @@ pub fn is_main(url: &Url) -> bool {
         )
 }
 
+/// Only ordinary SoundCloud pages belong in preferences and the local UI.
+/// Never save a sign-in redirect, including a token returned in its fragment.
+pub fn can_restore(input: &str) -> bool {
+    let Some(url) = web_url(input).filter(is_main) else {
+        return false;
+    };
+    if matches!(
+        url.path_segments().and_then(|mut parts| parts.next()),
+        Some("connect" | "sign-in" | "sign-out" | "oauth" | "auth" | "login" | "reset-password")
+    ) {
+        return false;
+    }
+    let sensitive = |key: &str| {
+        matches!(
+            key.to_ascii_lowercase().as_str(),
+            "code"
+                | "access_token"
+                | "oauth_token"
+                | "refresh_token"
+                | "id_token"
+                | "token"
+                | "password"
+        )
+    };
+    !url.query_pairs().any(|(key, _)| sensitive(&key))
+        && !url.fragment().is_some_and(|hash| {
+            url::form_urlencoded::parse(hash.as_bytes()).any(|(key, _)| sensitive(&key))
+        })
+}
+
 pub fn is_auth(url: &Url) -> bool {
     if url.scheme() != "https" || url.port().is_some() {
         return false;
@@ -182,6 +212,21 @@ pub fn launch(input: &str) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_redirects_are_never_saved_as_the_last_page() {
+        assert!(can_restore("https://soundcloud.com/search?q=code"));
+        assert!(can_restore("https://soundcloud.com/artist/track#t=62"));
+        for url in [
+            "https://soundcloud.com/connect/confirm",
+            "https://secure.soundcloud.com/",
+            "https://soundcloud.com/login",
+            "https://soundcloud.com/?%63ode=test",
+            "https://soundcloud.com/discover#state=test&access_token=test",
+        ] {
+            assert!(!can_restore(url), "{url}");
+        }
+    }
 
     #[test]
     fn urls_cannot_escape_player() {

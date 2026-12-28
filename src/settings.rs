@@ -55,7 +55,7 @@ impl Settings {
         if !(0.5..=3.).contains(&settings.zoom) {
             settings.zoom = 1.;
         }
-        if !links::web_url(&settings.last_url).is_some_and(|u| links::is_main(&u)) {
+        if !links::can_restore(&settings.last_url) {
             settings.last_url = HOME.into();
         }
         // The publisher clears the old snapshot at startup. Retain the opt-in
