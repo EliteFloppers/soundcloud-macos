@@ -18,7 +18,9 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$env
 Push-Location -LiteralPath $PSScriptRoot
 try {
     $Version = (Get-Content -LiteralPath VERSION -Raw).Trim()
-    cargo build --release --locked --target $Target --target-dir target
+    # Link the MSVC runtime into the portable build, including on ARM64.
+    $StaticRuntime = "target.$Target.rustflags=['-C','target-feature=+crt-static']"
+    cargo build --release --locked --target $Target --target-dir target --config $StaticRuntime
     if ($LASTEXITCODE -ne 0) { throw "Cargo failed building $Target (exit $LASTEXITCODE)" }
     $Executable = Get-Item -LiteralPath "target\$Target\release\SoundCloud.exe"
     if ($Executable.VersionInfo.ProductVersion -ne $Version -or $Executable.VersionInfo.FileVersion -ne "$Version.0") {

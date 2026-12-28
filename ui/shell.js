@@ -90,13 +90,23 @@ $('clear').onclick = () => mode(false,'');
 function filterLibrary() { send('library',{filter,query:$('filterText').value}); }
 $('filterText').oninput = filterLibrary;
 function setCover(img,url) {
-  if (img.getAttribute('src') === (url || null)) return;
-  img.hidden=true;
+  if ((img.dataset.cover || '') === (url || '')) return;
+  img.dataset.cover=url || '';
+  img.classList.remove('loaded');
+  img.hidden=!url;
+  img.onload=img.onerror=null;
   if (!url) { img.removeAttribute('src'); return; }
-  img.onload=()=>{img.hidden=false;};
-  img.onerror=()=>{img.hidden=true;};
+  // Keep lazy images in layout so the browser can detect their visibility.
+  // Request a small thumbnail for a 52px row. Some uploads lack one size.
+  const small=url.replace(/-t500x500\.(jpe?g|png|webp)$/i,'-large.$1');
+  const [first,fallback]=img.loading==='lazy' ? [small,url] : [url,small];
+  img.onload=()=>img.classList.add('loaded');
+  img.onerror=()=>{
+    if (fallback!==first && img.getAttribute('src')===first) img.src=fallback;
+    else img.hidden=true;
+  };
   img.referrerPolicy='no-referrer';
-  img.src=url;
+  img.src=first;
 }
 function entry(item, liked=false) {
   const button=document.createElement('button');

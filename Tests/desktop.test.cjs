@@ -116,6 +116,15 @@ async function run() {
       assert.equal(await shell('document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight+1'),true);
     };
     await verifyLayout();
+    // A lazy image with display:none never intersects the viewport. Its
+    // placeholder must stay visible without taking the image out of layout.
+    const cover='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>');
+    const sample={title:'Artwork',url:'https://soundcloud.com/fixture',artwork:cover};
+    const width=await shell('window.receive("library",{items:['+JSON.stringify(sample)+'],likes:false}); document.querySelector(".entry img").getBoundingClientRect().width');
+    assert.ok(width>0, 'The first cover must be laid out before loading');
+    await until('visible playlist artwork',()=>shell('(()=>{const img=document.querySelector(".entry img");return img?.naturalWidth===20 && !img.hidden && getComputedStyle(img).opacity==="1"})()'));
+    await shell('window.receive("library",{items:[],likes:true})');
+    console.log('PASS: visible lazy-loaded library artwork without a network request');
     await shell.capture('desktop');
     await shell.click('#maximize');
     await until('maximize',()=>shell('document.querySelector("#maximize").classList.contains("maximized")'));

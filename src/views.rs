@@ -39,6 +39,13 @@ fn local_html(panel: bool) -> String {
             include_str!("../ui/shell.js"),
         )
     };
+    // Only the isolated test driver supplies in-memory artwork fixtures.
+    #[cfg(all(windows, debug_assertions, feature = "desktop-tests"))]
+    let html = if std::env::var_os("SCD_TEST_DRIVER").is_some() {
+        html.replacen("img-src ", "img-src data: ", 1)
+    } else {
+        html.to_owned()
+    };
     html.replace("/* STYLE */", css)
         .replace("/* KEYS */", KEYS)
         .replace("/* SCRIPT */", script)
