@@ -4,13 +4,13 @@
 
 ## Какую версию скачать
 
-Ветка `main` содержит **1.1.0 на Rust**. Откройте [сборки GitHub Actions](https://github.com/EliteFloppers/soundcloud-macos/actions/workflows/release.yml?query=branch%3Amain), выберите последний успешный запуск для `main` и скачайте нужный архив из раздела **Artifacts**. Внутри архива GitHub лежит ZIP с приложением.
+Скачайте [SoundCloud 1.1.0 на Rust](https://github.com/EliteFloppers/soundcloud-macos/releases/tag/v1.1.0) для своей системы и распакуйте ZIP.
 
-| Система | Артефакт | После распаковки |
+| Система | Скачать | После распаковки |
 |---|---|---|
-| Windows 10/11 на Intel или AMD | `release-windows-x64` | `SoundCloud.exe` |
-| Windows 11 на ARM | `release-windows-arm64` | `SoundCloud.exe` |
-| macOS 12+ на Apple Silicon или Intel | `release-macos` | `SoundCloud.app` |
+| Windows 10/11 на Intel или AMD | [Windows-x64](https://github.com/EliteFloppers/soundcloud-macos/releases/download/v1.1.0/SoundCloud-1.1.0-Windows-x64.zip) | `SoundCloud.exe` |
+| Windows 11 на ARM | [Windows-arm64](https://github.com/EliteFloppers/soundcloud-macos/releases/download/v1.1.0/SoundCloud-1.1.0-Windows-arm64.zip) | `SoundCloud.exe` |
+| macOS 12+ на Apple Silicon или Intel | [macOS-universal](https://github.com/EliteFloppers/soundcloud-macos/releases/download/v1.1.0/SoundCloud-1.1.0-macOS-universal.zip) | `SoundCloud.app` |
 
 <details>
 <summary>Предыдущая версия 1.0.0 на Swift и C#</summary>
