@@ -5,36 +5,29 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Project = Join-Path $PSScriptRoot "WindowsApp\SoundCloud.Windows.csproj"
+$Target = if ($Runtime -eq "win-arm64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
-    $DefaultFolder = if ($Runtime -eq "win-x64") { "win-x64-current" } else { $Runtime }
-    $Output = Join-Path $PSScriptRoot "build\windows\$DefaultFolder"
-} else {
-    $OutputTarget = if ([IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $PSScriptRoot $OutputDirectory }
-    $Output = [IO.Path]::GetFullPath($OutputTarget)
+    $Folder = if ($Runtime -eq "win-x64") { "win-x64-current" } else { $Runtime }
+    $OutputDirectory = "build\windows\$Folder"
 }
-
-if (-not (Test-Path $Project)) {
-    throw "Windows project was not found: $Project"
+$OutputTarget = if ([IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $PSScriptRoot $OutputDirectory }
+$Output = [IO.Path]::GetFullPath($OutputTarget)
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe")) {
+    $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
 }
-
-$PublishArgs = @(
-    "publish", $Project,
-    "--configuration", "Release",
-    "--runtime", $Runtime,
-    "--self-contained", "true",
-    "-p:PublishSingleFile=true",
-    "-p:IncludeNativeLibrariesForSelfExtract=true",
-    "-p:IncludeAllContentForSelfExtract=true",
-    "-p:DebugType=None",
-    "-p:DebugSymbols=false",
-    "--output", $Output
-)
-
-& dotnet @PublishArgs
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Windows publish failed with exit code $LASTEXITCODE"
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    $Version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+    cargo build --release --locked --target $Target --target-dir target
+    if ($LASTEXITCODE -ne 0) { throw "Cargo failed building $Target (exit $LASTEXITCODE)" }
+    $Executable = Get-Item -LiteralPath "target\$Target\release\SoundCloud.exe"
+    if ($Executable.VersionInfo.ProductVersion -ne $Version -or $Executable.VersionInfo.FileVersion -ne "$Version.0") {
+        throw "Windows executable version mismatch"
+    }
+    New-Item -ItemType Directory -Path $Output -Force | Out-Null
+    $Destination = Join-Path $Output "SoundCloud.exe"
+    Copy-Item -LiteralPath $Executable.FullName -Destination $Destination -Force
+    Write-Host "SoundCloud $Version ($Target) -> $Destination"
+} finally {
+    Pop-Location
 }
-
-Write-Host "Published SoundCloud for Windows to $Output"

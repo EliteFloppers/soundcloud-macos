@@ -1,7 +1,7 @@
 // Bridge between the soundcloud.com web player and the native app.
 // Injected at document start into the main frame. Reads the player state
 // (DOM first, then Media Session / <audio> as fallbacks) and posts it to
-// window.webkit.messageHandlers.scd (macOS) or window.chrome.webview (Windows);
+// Wry on both platforms (or the standalone test harness);
 // exposes window.__scd for commands.
 (() => {
   'use strict';
@@ -11,7 +11,8 @@
   const q = (sel, root = document) => root.querySelector(sel);
   const post = (msg) => {
     try {
-      if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg);
+      if (window.ipc?.postMessage) window.ipc.postMessage(JSON.stringify(msg));
+      else if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg);
       else window.webkit.messageHandlers.scd.postMessage(msg);
     } catch (_) {}
   };

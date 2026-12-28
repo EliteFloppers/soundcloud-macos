@@ -1,39 +1,33 @@
 #!/bin/bash
-# Builds build/SoundCloud.app (universal: Apple Silicon + Intel).
-#   ./build.sh           — build
-#   ./build.sh install   — build and copy to /Applications
+# Build the Rust player for Apple Silicon and Intel.
 set -euo pipefail
 cd "$(dirname "$0")"
-
+export MACOSX_DEPLOYMENT_TARGET=12.0
+export CARGO_TARGET_DIR="$PWD/target"
 APP="build/SoundCloud.app"
-SDK="$(xcrun --show-sdk-path --sdk macosx)"
-MIN_OS="12.0"
 
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/obj
-
-for arch in arm64 x86_64; do
-  echo "→ Compiling for $arch"
-  swiftc -O -swift-version 5 -sdk "$SDK" -target "$arch-apple-macos$MIN_OS" \
-    Sources/*.swift -o "build/obj/SoundCloud-$arch"
+for arch in aarch64 x86_64; do
+  cargo build --locked --release --target "$arch-apple-darwin"
 done
-lipo -create build/obj/SoundCloud-arm64 build/obj/SoundCloud-x86_64 -output "$APP/Contents/MacOS/SoundCloud"
 
 if [ ! -f build/AppIcon.icns ] || [ Tools/MakeIcon.swift -nt build/AppIcon.icns ]; then
-  echo "→ Rendering icon"
+  mkdir -p build
   rm -rf build/AppIcon.iconset
   swift Tools/MakeIcon.swift build/AppIcon.iconset
   iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
 fi
 
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+lipo -create target/{aarch64,x86_64}-apple-darwin/release/SoundCloud -output "$APP/Contents/MacOS/SoundCloud"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/bridge.js Resources/theme.css build/AppIcon.icns "$APP/Contents/Resources/"
+cp build/AppIcon.icns "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
-echo "✓ Built $APP"
+codesign --verify --deep --strict "$APP"
+echo "Built $APP"
 
 if [ "${1:-}" = "install" ]; then
-  rm -rf /Applications/SoundCloud.app
-  cp -R "$APP" /Applications/
+  ditto "$APP" /Applications/SoundCloud.app
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/SoundCloud.app
-  echo "✓ Installed to /Applications/SoundCloud.app"
+  echo "Installed /Applications/SoundCloud.app"
 fi

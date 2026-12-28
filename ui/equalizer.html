@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Эквалайзер SoundCloud</title>
+  <style>/* STYLE */</style>
+</head>
+<body>
+  <header>
+    <h1>Эквалайзер</h1>
+    <input type="checkbox" id="enabled" role="switch" aria-label="Включить эквалайзер">
+    <button id="close" title="Закрыть" aria-label="Закрыть">×</button>
+  </header>
+  <div id="options">
+    <select id="presets" aria-label="Пресет"></select>
+    <button id="save">Сохранить пресет</button>
+  </div>
+  <form id="custom" hidden>
+    <input id="name" placeholder="Название пресета" aria-label="Название пресета" maxlength="64" autocomplete="off" required>
+    <button type="submit">Сохранить</button>
+    <button type="button" id="cancel">Отмена</button>
+  </form>
+  <section id="plot" aria-label="Полосы частот">
+    <svg viewBox="0 0 460 182" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient x1="0" y1="0" x2="0" y2="1" id="fill"><stop stop-color="currentColor" stop-opacity=".46"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>
+      <path class="grid" d="M44 86H447M66 16V156 M138 16V156 M210 16V156 M282 16V156 M354 16V156 M426 16V156"/>
+      <text x="1" y="21">+12 дБ</text><text x="20" y="90">0</text><text x="1" y="160">−12 дБ</text>
+      <path id="area" fill="url(#fill)"/>
+      <path id="curve" stroke="currentColor" stroke-width="3" fill="none"/>
+    </svg>
+    <div id="bands"></div>
+  </section>
+  <footer>
+    <div id="status" role="status"></div>
+    <button id="reset">Сбросить</button>
+  </footer>
+  <script>/* SCRIPT */</script>
+</body>
+</html>

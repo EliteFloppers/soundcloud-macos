@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru" data-platform="{{platform}}">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://*.sndcdn.com https://sndcdn.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>SoundCloud Desktop</title>
+  <style>/* STYLE */</style>
+</head>
+<body>
+  <header id="titlebar">
+    <div class="row nav">
+      <button class="brand" data-path="/discover" title="SoundCloud" aria-label="SoundCloud">
+        <svg viewBox="0 0 42 24" fill="currentColor" stroke="none" aria-hidden="true">
+          <path d="M17 5a10.2 10.2 0 0 1 17 5 6.2 6.2 0 1 1 1.5 12H18a1 1 0 0 1-1-1Z"/>
+          <path d="M14 5v16M10 8v13M6 11v10M2 14v5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button id="back" data-command="back" data-icon="back" title="Назад" disabled></button>
+      <button id="forward" data-command="forward" data-icon="forward" title="Вперёд" disabled></button>
+    </div>
+    <div class="row center">
+      <button class="home disc" data-icon="home" data-path="/discover" title="Главная"></button>
+      <form id="search" class="row search">
+        <span id="searchIcon" data-icon="search"></span>
+        <input id="term" type="text" aria-label="Поиск на SoundCloud" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="Что хочешь включить?">
+        <button type="button" id="clear" data-icon="close" title="Очистить" hidden></button>
+        <button type="button" id="link" data-icon="link" data-command="focusLink" title="Открыть ссылку"></button>
+      </form>
+    </div>
+    <div class="row tools">
+      <button data-icon="feed" data-path="/feed" title="Лента"></button>
+      <button data-icon="users" data-path="/you/following" title="Подписки"></button>
+      <button data-icon="history" data-path="/you/history" title="История"></button>
+      <button class="disc" data-icon="user" data-path="/you" title="Профиль"></button>
+      <div class="row windows">
+        <button data-window="minimize" data-icon="minimize" title="Свернуть"></button>
+        <button id="maximize" data-window="maximize" data-icon="maximize" title="Развернуть"></button>
+        <button data-window="close" data-icon="close" title="Закрыть в трей"></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <aside class="library">
+      <div class="row section-header">
+        <button class="heading" data-path="/you" title="Открыть медиатеку"><span data-icon="library"></span>Моя медиатека</button>
+        <button class="add" data-icon="plus" data-path="/upload" title="Загрузить трек"></button>
+      </div>
+      <div class="row chips" aria-label="Фильтр медиатеки">
+        <button data-filter="all" aria-pressed="true">Всё</button>
+        <button data-filter="playlists" aria-pressed="false">Плейлисты</button>
+        <button data-filter="albums" aria-pressed="false">Альбомы</button>
+      </div>
+      <label class="row library-search">
+        <span data-icon="search"></span>
+        <input id="filterText" placeholder="Поиск в медиатеке" aria-label="Поиск в медиатеке" type="search" autocomplete="off" maxlength="128">
+      </label>
+      <div id="items" class="scroll" aria-label="Медиатека"></div>
+    </aside>
+    <section id="site" aria-label="SoundCloud"><div class="loader"></div></section>
+    <aside class="details scroll">
+      <div class="row section-header"><h2>Сейчас играет</h2><button data-action="details" data-icon="close" title="Скрыть панель"></button></div>
+      <button class="cover hero" data-command="current" title="Открыть трек"><span data-icon="wave"></span><img alt="" hidden></button>
+      <div class="row info">
+        <div class="track"><button class="title" data-command="current"></button><button class="artist" data-command="artist"></button></div>
+        <button data-transport="like" data-icon="heart" title="Добавить в любимые" data-track></button>
+      </div>
+      <button class="row queue-card" data-transport="toggleQueue" data-track>
+        <span data-icon="queue"></span><span>Далее в очереди</span><span data-icon="forward"></span>
+      </button>
+    </aside>
+  </main>
+  <footer>
+    <section class="row now">
+      <button class="cover mini" data-command="current" title="Открыть трек"><span data-icon="note"></span><img alt="" hidden></button>
+      <div class="track">
+        <button class="title" data-command="current">Выберите трек</button>
+        <button class="artist" data-command="artist"></button>
+      </div>
+      <button data-transport="like" data-icon="heart" title="Добавить в любимые" data-track></button>
+    </section>
+    <section class="playback">
+      <div class="row transport">
+        <button data-transport="shuffle" data-icon="shuffle" title="Перемешать" data-track></button>
+        <button data-transport="previous" data-icon="previous" title="Предыдущий трек" data-track></button>
+        <button id="play" data-transport="toggle" data-icon="play" title="Воспроизвести"></button>
+        <button data-transport="next" data-icon="next" title="Следующий трек" data-track></button>
+        <button data-transport="repeat" data-icon="repeat" title="Повтор" data-track></button>
+      </div>
+      <div class="row timeline">
+        <time id="elapsed">0:00</time><input id="progress" type="range" min="0" max="1" step="0.1" value="0" disabled aria-label="Позиция трека"><time id="duration">0:00</time>
+      </div>
+    </section>
+    <section class="row utilities">
+      <button id="eq" data-action="toggleEqualizer" data-icon="equalizer" title="Эквалайзер" aria-expanded="false"></button>
+      <button data-transport="toggleQueue" data-icon="queue" title="Очередь" data-track></button>
+      <div class="row" id="volumeGroup">
+        <button id="mute" data-transport="toggleMute" data-icon="volume" title="Выключить звук"></button>
+        <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Громкость">
+        <output id="percent" hidden>100%</output>
+      </div>
+      <button id="details" data-action="details" data-icon="sidebar" title="Сейчас играет"></button>
+      <button class="expand" data-window="fullscreen" data-icon="expand" title="Полноэкранный режим"></button>
+    </section>
+  </footer>
+  <div id="notice" role="status" hidden></div>
+  <script>/* KEYS */</script>
+  <script>/* SCRIPT */</script>
+</body>
+</html>

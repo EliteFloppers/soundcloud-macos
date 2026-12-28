@@ -2,13 +2,14 @@ name: Build and release
 
 on:
   push:
+    branches: [main, rust-desktop]
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
         description: Release tag (must match VERSION)
         required: true
-        default: v1.0.0
+        default: v1.1.0
 
 permissions:
   contents: read
@@ -18,19 +19,29 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+  CARGO_TERM_COLOR: always
 
 jobs:
   macos:
     name: macOS Universal
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate version
         run: |
-          test "$RELEASE_TAG" = "v$(cat VERSION)"
+          test -z "$RELEASE_TAG" || test "$RELEASE_TAG" = "v$(cat VERSION)"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)" = "$(cat VERSION)"
+      - name: Check Rust and install macOS targets
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup component add rustfmt clippy
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
       - name: Test WebKit bridge
         timeout-minutes: 3
         run: swift Tests/BridgeTest.swift .
@@ -59,23 +70,34 @@ jobs:
         arch: [x64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 10.0.x
-      - name: Validate version
+      - name: Select Rust and validate version
         shell: pwsh
+        env:
+          BUILD_ARCH: ${{ matrix.arch }}
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          if ($env:RELEASE_TAG -ne "v$version") { throw 'Tag does not match VERSION' }
-          [xml]$project = Get-Content WindowsApp/SoundCloud.Windows.csproj
-          if ($project.Project.PropertyGroup.Version -ne $version) { throw 'Windows version mismatch' }
+          if ($env:RELEASE_TAG -and $env:RELEASE_TAG -ne "v$version") { throw 'Tag does not match VERSION' }
+          rustup update stable --no-self-update
+          rustup default stable
+          if ($env:BUILD_ARCH -eq 'arm64') { rustup target add aarch64-pc-windows-msvc }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.arch == 'x64'
         with:
           node-version: 24.x
-      - name: Test equalizer in Chromium
+      - name: Check Rust and the Windows desktop
         if: matrix.arch == 'x64'
-        run: node Tests/equalizer.test.cjs
+        shell: pwsh
+        run: |
+          rustup component add clippy
+          cargo clippy --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node Tests/equalizer.test.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node Tests/desktop.test.cjs
       - name: Build and package executable
         shell: pwsh
         env:
@@ -97,6 +119,7 @@ jobs:
 
   publish:
     name: Publish release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     needs: [macos, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10

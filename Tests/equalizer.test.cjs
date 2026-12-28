@@ -10,7 +10,7 @@ const browser = process.argv[2] || [
 if (!browser) throw new Error('Pass a Chromium browser executable as the first argument');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scd-eq-test-'));
 // Use real offline rendering on a local fixture, without navigating to SoundCloud.
-const script = fs.readFileSync(path.join(__dirname, '../WindowsApp/Resources/equalizer.js'), 'utf8')
+const script = fs.readFileSync(path.join(__dirname, '../Resources/equalizer.js'), 'utf8')
   .replace('includes(location.hostname)', "includes('soundcloud.com')");
 const fixture = `<!doctype html><body><pre id="result">RUNNING</pre><script>
 const live = location.search === '?live';

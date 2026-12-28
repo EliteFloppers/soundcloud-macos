@@ -1,5 +1,5 @@
 /* Spotify-style orange skin on top of SoundCloud's own dark theme
-   (body.theme-dark and its CSS variables). Injected by SiteTheme.swift. */
+   (body.theme-dark and its CSS variables). Injected by the Rust host. */
 
 html body.theme-dark,
 html body .theme-dark {

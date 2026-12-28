@@ -1,4 +1,4 @@
-// Windows audio processing. Installed before the site's scripts.
+// Web Audio processing in the site's renderer, before the site's scripts.
 (() => {
   'use strict';
   if (window.top !== window || !['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(location.hostname)
@@ -18,7 +18,11 @@
     const key = status + ':' + settings.enabled;
     if (key === lastStatus) return;
     lastStatus = key;
-    try { window.chrome.webview.postMessage({ type: 'equalizer', status }); } catch (_) {}
+    try {
+      const message = { type: 'equalizer', status };
+      if (window.ipc?.postMessage) window.ipc.postMessage(JSON.stringify(message));
+      else window.chrome.webview.postMessage(message);
+    } catch (_) {}
   };
   function normalize(value) {
     return {
