@@ -31,7 +31,10 @@ impl Settings {
         let value: serde_json::Value = read(&dir.join("settings.json")).unwrap_or_default();
         let mut settings: Self = serde_json::from_value(value.clone()).unwrap_or_default();
         #[cfg(windows)]
-        if value.get("Presence").is_none() && dir.join("presence-v1.json").is_file() {
+        let migrate_presence =
+            value.get("Presence").is_none() && dir.join("presence-v1.json").is_file();
+        #[cfg(windows)]
+        if migrate_presence {
             settings.presence = true;
         }
         #[cfg(target_os = "macos")]
@@ -54,6 +57,12 @@ impl Settings {
         }
         if !links::web_url(&settings.last_url).is_some_and(|u| links::is_main(&u)) {
             settings.last_url = HOME.into();
+        }
+        // The publisher clears the old snapshot at startup. Retain the opt-in
+        // even if the user exits before navigating or changing any settings.
+        #[cfg(windows)]
+        if migrate_presence && (value.is_object() || !dir.join("settings.json").exists()) {
+            let _ = settings.save(dir);
         }
         settings
     }
@@ -197,6 +206,24 @@ pub fn save(path: &Path, value: &impl Serialize) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn presence_migration_survives_removal_of_the_old_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        assert!(!Settings::load(dir).presence);
+        fs::write(dir.join("settings.json"), r#"{"Zoom":0.9}"#).unwrap();
+        fs::write(dir.join("presence-v1.json"), "{}").unwrap();
+        assert!(Settings::load(dir).presence);
+        fs::remove_file(dir.join("presence-v1.json")).unwrap();
+        let mut reloaded = Settings::load(dir);
+        assert!(reloaded.presence);
+        assert_eq!(reloaded.zoom, 0.9);
+        reloaded.presence = false;
+        reloaded.save(dir).unwrap();
+        fs::write(dir.join("presence-v1.json"), "{}").unwrap();
+        assert!(!Settings::load(dir).presence);
+    }
     #[test]
     fn migrates_windows_settings_and_local_presets() {
         let dir = tempfile::tempdir().unwrap();
