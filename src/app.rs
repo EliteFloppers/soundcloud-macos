@@ -64,6 +64,13 @@ impl App {
         )
         .context("Проверь установку системного веб-браузера (WebView2 в Windows)")?;
         let _ = views.site.zoom(prefs.zoom);
+        #[cfg(all(windows, debug_assertions, feature = "desktop-tests"))]
+        if profile.isolated
+            && profile.fixture.is_some()
+            && std::env::var_os("SCD_TEST_DRIVER").is_some()
+        {
+            crate::driver::start(proxy.clone())?;
+        }
         let desktop = Desktop::new(proxy.clone(), &prefs)
             .map_err(|e| eprintln!("Tray: {e:#}"))
             .ok();
@@ -531,6 +538,8 @@ impl App {
     }
     pub fn handle(&mut self, event: Event) {
         match event {
+            #[cfg(all(windows, debug_assertions, feature = "desktop-tests"))]
+            Event::Test(command) => command.run(&self.views),
             Event::Ui { panel, msg } => self.ui(panel, msg),
             Event::Page(msg) => self.page(msg),
             Event::Command(action) => self.action(action),

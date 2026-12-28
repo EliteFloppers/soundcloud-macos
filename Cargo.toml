@@ -6,6 +6,10 @@ rust-version = "1.92"
 description = "Unofficial SoundCloud player for Windows and macOS"
 publish = false
 
+[features]
+# In-process driver for the Windows loopback fixture. Omitted in release builds.
+desktop-tests = []
+
 [[bin]]
 name = "SoundCloud"
 path = "src/main.rs"

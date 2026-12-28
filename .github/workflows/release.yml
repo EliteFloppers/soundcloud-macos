@@ -118,11 +118,11 @@ jobs:
         shell: pwsh
         run: |
           rustup component add clippy
-          cargo clippy --all-targets --locked -- -D warnings
+          cargo clippy --all-features --all-targets --locked -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked
+          cargo build --locked --features desktop-tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node Tests/equalizer.test.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -2,6 +2,9 @@
 
 mod app;
 mod desktop;
+#[cfg(all(windows, debug_assertions, feature = "desktop-tests"))]
+#[path = "../Tests/support/driver.rs"]
+mod driver;
 mod links;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -27,6 +30,8 @@ use tao::{
 type Proxy = EventLoopProxy<Event>;
 #[derive(Debug)]
 enum Event {
+    #[cfg(all(windows, debug_assertions, feature = "desktop-tests"))]
+    Test(driver::Command),
     Ui {
         panel: bool,
         msg: UiEvent,

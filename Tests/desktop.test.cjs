@@ -13,7 +13,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fixture = fs.readFileSync(path.join(__dirname,'fixture.html'),'utf8')
   .replace('https://i1.sndcdn.com/artworks-abc123-def456-t50x50.jpg','')
   .replace('<title>Fixture</title>', '<title>Fixture</title><meta name="color-scheme" content="dark">');
-const sockets = [];
+const calls = new Map();
+let id=0, ready=false;
 let child;
 async function until(label, fn, limit=12000) {
   const end = Date.now()+limit;
@@ -27,48 +28,40 @@ async function until(label, fn, limit=12000) {
   throw Error('Timed out waiting for '+label);
 }
 
-async function target(root,folder,title) {
-  const file = path.join(root,folder,'EBWebView','DevToolsActivePort');
-  const port = await until(folder+' debug endpoint',()=>fs.existsSync(file) && fs.readFileSync(file,'utf8').split(/\r?\n/)[0],45000)
-    .catch(error => {
-      console.error('Test profiles:', fs.readdirSync(root));
-      console.error('WebView2 profile created:', fs.existsSync(path.dirname(file)));
-      throw error;
-    });
-  let names;
-  const view=await until('WebView '+title,async ()=>{
-    const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
-    const current=targets.map(t=>t.title).join(', ');
-    if(current!==names) { console.log(folder, current); names=current; }
-    return targets.find(t=>t.type==='page' && t.title===title)
-      || (title==='SoundCloud Desktop' && targets.find(t=>t.type==='page' && t.title==='about:blank'));
+function connectDriver() {
+  const lines = require('node:readline').createInterface({input:child.stdout});
+  lines.on('line', line => {
+    const message=JSON.parse(line);
+    if(message.ready) { ready=true; return; }
+    const callback = calls.get(message.id);
+    if(!callback) return;
+    calls.delete(message.id);
+    clearTimeout(callback.timer);
+    if(message.error) callback.reject(Error(message.error));
+    else callback.resolve(message.pending ? null : message.result);
   });
-  const socket=new WebSocket(view.webSocketDebuggerUrl);
-  sockets.push(socket);
-  await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail;});
-  let id=0;
-  const calls=new Map();
-  socket.onmessage=event=>{
-    const result=JSON.parse(event.data);
-    const cb=calls.get(result.id);
-    if (cb) {
-      calls.delete(result.id);
-      if (result.error) cb.reject(Error(result.error.message));
-      else cb.resolve(result.result);
-    } else if (result.method==='Runtime.exceptionThrown') console.error(result.params.exceptionDetails);
-  };
+  child.on('exit', () => {
+    for(const {timer,reject} of calls.values()) {
+      clearTimeout(timer);
+      reject(Error('Test driver exited'));
+    }
+    calls.clear();
+  });
+}
+async function target(view,title) {
   const call=(method,params={})=>new Promise((resolve,reject)=>{
     const key=++id;
-    const timer=setTimeout(()=>{calls.delete(key);reject(Error('No response to '+method));},7000);
-    calls.set(key,{resolve(v){clearTimeout(timer);resolve(v);},reject(e){clearTimeout(timer);reject(e);}});
-    socket.send(JSON.stringify({id:key,method,params}));
+    const timer=setTimeout(()=>{calls.delete(key);reject(Error('No response to '+method));},10000);
+    calls.set(key,{resolve,reject,timer});
+    child.stdin.write(JSON.stringify({id:key,view,method,params})+'\n');
   });
-  await call('Runtime.enable');
   const evaluate=async expression=>{
     const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});
-    if(result.exceptionDetails) throw Error(title+' '+result.exceptionDetails.exception?.description);
+    if (!result) return;
+    if (result.exceptionDetails) throw Error(title+' '+result.exceptionDetails.exception?.description);
     return result.result?.value;
   };
+  await until(title, async () => await evaluate('document.title') === title);
   evaluate.callCDP=call;
   evaluate.click=selector=>evaluate('document.querySelector('+JSON.stringify(selector)+').click()');
   evaluate.capture=async filename=>{
@@ -82,7 +75,7 @@ async function target(root,folder,title) {
 }
 async function run() {
   if (process.platform!=='win32') throw Error('This smoke test requires Windows and WebView2');
-  assert.ok(fs.existsSync(app),'Build with cargo build first');
+  assert.ok(fs.existsSync(app),'Run cargo build --features desktop-tests first');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'scd-rust-test-'));
   const server=http.createServer((req,res)=>{
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
@@ -94,14 +87,26 @@ async function run() {
   fs.writeFileSync(path.join(root,'equalizer.json'),JSON.stringify({Enabled:false,Gains:[1,2,0,0,-2,-3],Preset:'Мой',SavedPresets:{'Мой':[1,2,0,0,-2,-3]}}));
   let shell,exited;
   try {
-    child=spawn(app,[],{env:{...process.env,SCD_TEST_ORIGIN:origin,SCD_TEST_DATA:root,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0 --mute-audio'},stdio:'inherit'});
+    child=spawn(app,[],{env:{...process.env,SCD_TEST_ORIGIN:origin,SCD_TEST_DATA:root,SCD_TEST_DRIVER:'1',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--mute-audio'},stdio:['pipe','pipe','inherit']});
     exited=once(child,'exit');
-    shell=await target(root,'Interface','SoundCloud Desktop');
-    const site=await target(root,'WebView2','Fixture');
+    connectDriver();
+    await until('test driver (cargo build --features desktop-tests)',()=>ready,35000);
+    shell=await target('shell','SoundCloud Desktop');
+    const site=await target('site','Fixture');
     console.log('UI',await shell('[document.title,document.body?.childElementCount,typeof window.receive,typeof window.ipc,innerWidth,innerHeight]'));
     await until('local UI',()=>shell('typeof window.receive === "function" && !!document.querySelector(".entry")'));
     await until('player bridge',()=>site('Boolean(window.__scd && window.__scdEqualizer && document.querySelector("#scd-theme"))'));
     assert.equal(await site('getComputedStyle(document.querySelector("#bar")).visibility'),'hidden');
+    // Exercise the same WebView2 deferral and opener handshake used by sign-in
+    // dialogs, with no provider, credentials or browser session involved.
+    await site('window.testPopup = window.open("about:blank", "scd-test-login", "popup,width=430,height=540"); true');
+    await until('login popup with opener',()=>site('!!testPopup && !testPopup.closed && testPopup.opener === window'));
+    await site('testPopup.close(); true');
+    await until('login popup closes',()=>site('testPopup.closed'));
+    await site('document.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyF",ctrlKey:true,bubbles:true}))');
+    await until('shortcut from site focuses search',()=>shell('document.activeElement?.id === "term"'));
+    await shell('document.activeElement.blur()');
+    console.log('PASS: login popup, opener, window.close and keyboard focus after returning to the player');
     const verifyLayout=async ()=>{
       const expected=await shell('(()=>{const r=document.querySelector("#site").getBoundingClientRect(); return [r.width,r.height]})()');
       await until('correct site bounds',async()=>{
@@ -159,7 +164,7 @@ async function run() {
     await shell.click('#mute');await until('unmute',()=>site('!window.__scd.state().muted'));
     console.log('PASS: volume before mouse release, wheel up/down by 5%, mute and restore');
     await shell.click('#eq');
-    const panel=await target(root,'Interface','Эквалайзер SoundCloud');
+    const panel=await target('panel','Эквалайзер SoundCloud');
     await until('restored preset',()=>panel('document.querySelector("#presets").value==="Мой"'));
     await panel('(()=>{const p=document.querySelector("#presets");p.value="Больше баса";p.dispatchEvent(new Event("change"));})()');
     await until('preset in Web Audio',()=>site('JSON.parse(localStorage["scd.equalizer"]).gains[0]===6'));
@@ -195,13 +200,12 @@ async function run() {
     const presence=path.join(root,'presence-v1.json');
     await until('presence state',()=>fs.existsSync(presence) && JSON.parse(fs.readFileSync(presence,'utf8')).state.title==='Track Title');
     console.log('PASS: typed library messages, filters, search, uninterrupted SPA navigation, Presence');
-    await shell('window.ipc.postMessage(JSON.stringify({type:"window",action:"quit"}))');
+    child.stdin.end();
     const exit=await Promise.race([exited,wait(4000).then(()=>null)]);
     assert.equal(exit?.[0],0,'app must exit cleanly');
     assert.equal(fs.existsSync(presence),false,'stale presence after exit');
     console.log('PASS: clean shutdown');
   } finally {
-    for (const socket of sockets) socket.close();
     if(child?.exitCode===null) {
       child.kill();
       await Promise.race([exited,wait(4000)]);

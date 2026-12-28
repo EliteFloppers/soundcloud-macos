@@ -112,6 +112,7 @@ node Tests/roundtrip.test.cjs
 
 ```powershell
 node Tests/equalizer.test.cjs
+cargo build --locked --features desktop-tests
 node Tests/desktop.test.cjs
 ```
 
